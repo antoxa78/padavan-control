@@ -51,6 +51,10 @@ class LoginViewModel(
     val events = _events.receiveAsFlow()
 
     init {
+        // Allow manual/SSDP HTTPS probes to trust-on-first-use the router
+        // certificate while keeping blind subnet scans on platform TLS.
+        RouterDiscoveryService.configureCertificatePinStore(credentialStore)
+
         val isOnboarded = credentialStore.isOnboardingCompleted()
         val remembered = credentialStore.isRememberCredentials()
         _uiState.update {
@@ -188,13 +192,13 @@ class LoginViewModel(
                 val gatewayIp = RouterDiscoveryService.getWifiGatewayIp(appContext)
                 if (gatewayIp != null) {
                     _uiState.update { it.copy(scanStatusMessage = "Probing gateway: $gatewayIp...") }
-                    val isPadavan = RouterDiscoveryService.probeIp(gatewayIp)
-                    if (isPadavan) {
-                        discovered.add(gatewayIp)
+                    val gatewayRouter = RouterDiscoveryService.resolveRouterBaseUrl(gatewayIp)
+                    if (gatewayRouter != null) {
+                        discovered.add(gatewayRouter)
                         _uiState.update {
                             it.copy(
                                 discoveredRouters = discovered.toList(),
-                                scanStatusMessage = "Router found at $gatewayIp!"
+                                scanStatusMessage = "Router found at $gatewayRouter!"
                             )
                         }
                     }
@@ -278,13 +282,15 @@ class LoginViewModel(
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         viewModelScope.launch {
             try {
-                val isPadavan = RouterDiscoveryService.probeIp(ip)
-                if (isPadavan) {
-                    credentialStore.saveRouterIp(ip)
+                // Resolve the working scheme as well (HTTP or HTTPS), so the
+                // saved address matches what the router actually serves.
+                val resolvedAddress = RouterDiscoveryService.resolveRouterBaseUrl(ip)
+                if (resolvedAddress != null) {
+                    credentialStore.saveRouterIp(resolvedAddress)
                     credentialStore.setOnboardingCompleted(true)
                     _uiState.update {
                         it.copy(
-                            ipAddress = ip,
+                            ipAddress = resolvedAddress,
                             isLoading = false,
                             currentStep = LoginStep.CREDENTIALS
                         )

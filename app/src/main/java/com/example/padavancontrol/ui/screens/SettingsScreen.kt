@@ -35,6 +35,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.widget.Toast
 import com.example.padavancontrol.theme.ArcherTeal
 import com.example.padavancontrol.ui.viewmodels.SettingsViewModel
 
@@ -181,30 +183,29 @@ fun SettingsScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                t("Use Biometric Lock"),
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                t("Gated app start with fingerprint"),
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    Text(
+                        text = t("HTTPS Certificate Trust"),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        text = t("Reset after a router reflash or certificate change so the new certificate can be trusted."),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(
+                        onClick = {
+                            viewModel.resetCertificateTrust()
+                            Toast.makeText(
+                                context,
+                                t("Trusted HTTPS certificates cleared."),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
-                        Switch(
-                            checked = uiState.useBiometric,
-                            onCheckedChange = { viewModel.updateUseBiometric(it) },
-                            colors = SwitchDefaults.colors(checkedTrackColor = ArcherTeal)
-                        )
+                    ) {
+                        Text(t("Reset trusted certificates"), color = ArcherTeal, fontSize = 13.sp)
                     }
                 }
             }

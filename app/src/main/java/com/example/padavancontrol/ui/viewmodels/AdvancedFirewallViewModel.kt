@@ -248,7 +248,16 @@ class AdvancedFirewallViewModel(
                     return@launch
                 }
 
-                repository.commitFlash()
+                if (!repository.commitFlash()) {
+                    _uiState.update {
+                        it.copy(
+                            isSaving = false,
+                            errorMessage = "Failed to commit settings to router flash."
+                        )
+                    }
+                    _toastMessage.emit("Failed to save domains.")
+                    return@launch
+                }
                 repository.executeCommand("restart_firewall; restart_dhcpd")
 
                 _uiState.update { it.copy(blockedDomains = domains, isSaving = false, saveSuccess = true) }

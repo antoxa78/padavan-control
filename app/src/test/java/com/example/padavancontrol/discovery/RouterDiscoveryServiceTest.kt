@@ -33,6 +33,38 @@ class RouterDiscoveryServiceTest {
     }
 
     @Test
+    fun testCandidateBaseUrls_bareIp_triesHttpThenHttps() {
+        assertEquals(
+            listOf("http://192.168.31.2", "https://192.168.31.2"),
+            RouterDiscoveryService.candidateBaseUrls("192.168.31.2")
+        )
+    }
+
+    @Test
+    fun testCandidateBaseUrls_explicitScheme_isKeptAsIs() {
+        assertEquals(
+            listOf("https://192.168.31.2"),
+            RouterDiscoveryService.candidateBaseUrls("https://192.168.31.2/")
+        )
+        assertEquals(
+            listOf("http://192.168.31.2"),
+            RouterDiscoveryService.candidateBaseUrls("http://192.168.31.2/index.asp")
+        )
+    }
+
+    @Test
+    fun testCandidateBaseUrls_httpsPorts_onlyTryHttps() {
+        assertEquals(
+            listOf("https://192.168.31.2:443"),
+            RouterDiscoveryService.candidateBaseUrls("192.168.31.2:443")
+        )
+        assertEquals(
+            listOf("https://192.168.31.2:8443"),
+            RouterDiscoveryService.candidateBaseUrls("192.168.31.2:8443")
+        )
+    }
+
+    @Test
     fun testIsVpnActive_whenVpnIsActive_returnsTrue() {
         val context = mock(Context::class.java)
         val connectivityManager = mock(ConnectivityManager::class.java)

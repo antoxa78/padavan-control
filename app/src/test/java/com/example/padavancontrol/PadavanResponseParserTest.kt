@@ -150,6 +150,34 @@ class PadavanResponseParserTest {
     }
 
     @Test
+    fun testParseLanClients_keepsBlockedListIndexIncludingOfflineDevices() {
+        val html = """
+            var ipmonitor = [
+                ['192.168.2.40', 'AA:BB:CC:DD:EE:40', 'Online', '0', '1', '0']
+            ];
+            var wireless = {};
+            var list_of_BlockedClient = [
+                ['AA:BB:CC:DD:EE:41', '00002359', '1111111'],
+                ['AA:BB:CC:DD:EE:42', '00002359', '1111111'],
+                ['AA:BB:CC:DD:EE:43', '00002359', '1111111']
+            ];
+        """.trimIndent()
+
+        val clients = PadavanResponseParser.parseLanClients(html)
+
+        // The index must match the position in list_of_BlockedClient, because
+        // the unblock form posts that number in MFList_s.
+        val blocked = clients.find { it.macAddress == "AA:BB:CC:DD:EE:43" }
+        assertNotNull(blocked)
+        assertEquals(2, blocked!!.blockIndex)
+        assertFalse(blocked.isOnline)
+
+        // Entries that are blocked but no longer online still need a row so
+        // the user can unblock them.
+        assertEquals(3, clients.count { it.blockIndex >= 0 })
+    }
+
+    @Test
     fun testParseHardwareModel_variousFormats() {
         val htmlDoubleQuotes = """
             var product_id = "NEWIFI3";

@@ -124,40 +124,32 @@ private val sharedPreferences: SharedPreferences = try {
 ```
 * **Resiliency**: Instead of crashing, the app detects key corruption, deletes the unreadable encrypted files, and falls back to a clean state, prompting the user to safely re-authenticate.
 
-### 3. Dynamic 401 Session Interceptor
-If admin credentials on the router are changed elsewhere, or credentials expire, the app prevents polling loops that could spam the router:
-* **Interception**: BasicAuthInterceptor intercepts all outgoing requests and appends standard HTTP Basic Auth headers. It monitors response codes.
-* **Auto-Logout Event**: If the router returns an HTTP 401 Unauthorized code, the interceptor fires an event via `RetrofitClient.unauthorizedEvents` (a thread-safe SharedFlow).
-* **Credentials Cleared**: The main navigation stack listens to this flow, clears the stored credentials from CredentialStore, wipes current cache contexts, resets the backstack, and immediately redirects the user to the login screen.
+### 3. Origin-Bound Authentication and 401 Handling
 
-### 4. TLS/HTTPS and Trust Verification
-* **Dynamic Protocols**: The network engine determines if the user is connecting over secure `https://` or `http://` depending on router configurations.
-* **Custom SSL Context**: Because routers usually deploy with self-signed SSL certificates, standard Android WebView and OkHttp stacks reject the connection by default. Padavan Control implements a custom `X509TrustManager` inside RetrofitClient allowing administrative command flows to bypass self-signed validation while keeping traffic encrypted.
+If admin credentials on the router are changed elsewhere, or credentials expire, the app prevents polling loops that could spam the router:
+
+* **Interception**: `BasicAuthInterceptor` appends Basic credentials, plus a same-origin `Referer` and `Origin`, only for the configured router origin. Recent Padavan builds reject state-changing POSTs from native clients with `403 Cross-origin request rejected` when those headers are missing.
+* **Challenge Handling**: `BasicAuthenticator` retries an unauthenticated challenge once, and never sends credentials to a different scheme, host, or port.
+* **Auto-Logout Event**: A terminal HTTP 401 fires an event through `RetrofitClient.unauthorizedEvents`.
+* **Credentials Cleared**: The navigation stack listens for that event, clears the stored credentials, resets the backstack, and redirects to Login. It deliberately does not clear remembered credentials while the user is already on the Login screen.
+
+### 4. TLS/HTTPS Trust Verification
+
+* **Dynamic Protocols**: The network engine determines whether to use `https://` or `http://` from the configured router address.
+* **Trust-On-First-Use Pinning**: Publicly trusted certificates are accepted normally. For a Padavan self-signed certificate, the SHA-256 fingerprint is pinned per host on first use; later connections must present the same certificate. There is no trust-all `X509TrustManager`.
+* **Certificate Recovery**: After a router reflash or certificate regeneration, use **Settings → Reset trusted certificates**. The next HTTPS connection will trust and pin the new certificate.
 * > [!WARNING]
-  > Since self-signed certificates do not verify identity against a public root certificate authority, users are advised to connect over trusted Wi-Fi networks to avoid Man-in-the-Middle (MitM) attacks.
+  > Trust-on-first-use still relies on the first connection being made on a trusted network. Pair the app with the router over a trusted Wi-Fi network to avoid a first-use Man-in-the-Middle attack.
 
 ---
 
 ## Settings Application and Persistence
 
-Applying settings in the Padavan web backend usually places them in running volatile memory. If the router reboots without a "Flash Commit", those settings are lost.
+Padavan applies settings through `start_apply.htm`, which validates the posted fields, writes changed NVRAM values, commits them with `asus_nvram_commit()`, and restarts affected services. The app validates the generated JavaScript response markers (`done_committing`, `done_validating`, `no_changes_and_no_committing`) because Padavan usually returns HTTP 200 even when nothing was changed or a request was rejected.
 
-The app secures your settings by automatically bundling updates:
-```kotlin
-private suspend fun applyAndCommitSettings(fields: Map<String, String>): retrofit2.Response<String> {
-    val response = getService().applySettings(fields)
-    if (response.isSuccessful) {
-        try {
-            getService().commitFlash()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-    return response
-}
-```
-* Every save action in the app calls `applyAndCommitSettings()`.
-* Once configurations are updated successfully (`applySettings`), the app triggers a CommitFlash operation (`commit_nvram`) to write modifications directly to the router's physical flash storage. This guarantees changes survive reboots and power outages.
+Group-table additions and deletions only update the pending group table. The app follows those with the same ` Restart ` request used by the stock web UI, which makes Padavan consume the pending group marker, restart the owning service, and commit the change.
+
+For explicit persistence, the app can call `CommitFlash` through `apply.cgi`; its JSON response is accepted only when `sys_result` is `0`.
 
 ---
 

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavKey
 import com.example.padavancontrol.AdminButtonsLed
+import com.example.padavancontrol.AdblockSettings
 import com.example.padavancontrol.AdminConsole
 import com.example.padavancontrol.AdminFirmware
 import com.example.padavancontrol.AdminOpMode
@@ -92,6 +93,7 @@ import com.example.padavancontrol.AdvancedVpn
 @Composable
 fun AdvancedSidebarContent(
     onNavigateToPage: (NavKey) -> Unit,
+    showUsbApplications: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     // Accordion expand states
@@ -102,6 +104,7 @@ fun AdvancedSidebarContent(
             "lan" to false,
             "wan" to false,
             "firewall" to false,
+            "adblock" to false,
             "usb" to false,
             "admin" to false,
             "custom" to false,
@@ -226,27 +229,41 @@ fun AdvancedSidebarContent(
                     t("Netfilter SPI rules") to FirewallNetfilter,
                     t("URL Web Filter") to FirewallUrlFilter,
                     t("Hardware MAC Filter") to FirewallMacFilter,
-                    t("Network Services Filter") to FirewallServicesFilter,
-                    t("DNS ipset Blacklist") to FirewallDnsIpsetFilter
+                    t("Network Services Filter") to FirewallServicesFilter
+                ),
+                onItemClick = onNavigateToPage
+            )
+
+            // Category 5b: Ad Blocking
+            AccordionCategory(
+                title = t("Ad Blocking"),
+                subtitle = t("DNS sinkhole, blocked domains and DoH protection"),
+                isExpanded = expandedStates["adblock"] == true,
+                onToggle = { expandedStates["adblock"] = !(expandedStates["adblock"] ?: false) },
+                items = listOf(
+                    t("Adblock Settings") to AdblockSettings,
+                    t("DNS Blacklist & DoH Block") to FirewallDnsIpsetFilter
                 ),
                 onItemClick = onNavigateToPage
             )
 
             // Category 6: USB Applications
-            AccordionCategory(
-                title = t("USB Applications"),
-                subtitle = t("Samba share, FTP share, modems & printer"),
-                isExpanded = expandedStates["usb"] == true,
-                onToggle = { expandedStates["usb"] = !(expandedStates["usb"] ?: false) },
-                items = listOf(
-                    t("Common Setting") to UsbCommon,
-                    t("Samba Server Share") to UsbSamba,
-                    t("FTP Accounts Share") to UsbFtp,
-                    t("3G/4G USB Modem") to UsbModem,
-                    t("LPR Printer Share") to UsbPrinter
-                ),
-                onItemClick = onNavigateToPage
-            )
+            if (showUsbApplications) {
+                AccordionCategory(
+                    title = t("USB Applications"),
+                    subtitle = t("Samba share, FTP share, modems & printer"),
+                    isExpanded = expandedStates["usb"] == true,
+                    onToggle = { expandedStates["usb"] = !(expandedStates["usb"] ?: false) },
+                    items = listOf(
+                        t("Common Setting") to UsbCommon,
+                        t("Samba Server Share") to UsbSamba,
+                        t("FTP Accounts Share") to UsbFtp,
+                        t("3G/4G USB Modem") to UsbModem,
+                        t("LPR Printer Share") to UsbPrinter
+                    ),
+                    onItemClick = onNavigateToPage
+                )
+            }
 
             // Category 7: System Administration
             AccordionCategory(

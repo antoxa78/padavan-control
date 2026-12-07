@@ -69,7 +69,6 @@ class SettingsViewModelTest {
         val state = viewModel.uiState.value
         assertEquals("192.168.2.2", state.routerIp)
         assertTrue(state.rememberMe)
-        assertFalse(state.useBiometric)
     }
 
     @Test

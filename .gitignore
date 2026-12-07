@@ -1,12 +1,8 @@
 *.iml
 .gradle
+/.idea/
+/.kotlin/
 /local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
 .DS_Store
 /build
 /captures
@@ -16,5 +12,20 @@ local.properties
 .kotlin/
 *.log
 
-# Signing keys must never be committed
+# Signing keys and release artifacts must never be committed
 /app/release-key.jks
+*.jks
+*.keystore
+keystore.properties
+/dist/
+*.apk
+*.aab
+*.class
+
+# Local scratch/debug files
+/FetchScan.kt
+/TestParse.kt
+/TestRegex.*
+/build_output.txt
+/apcli.txt
+/Advanced_System_Content.html

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -37,6 +38,32 @@ class AdvancedUsbViewModel(
     fun loadConfig(page: String) {
         _uiState.update { it.copy(isLoading = true, loadProgress = 0.2f, loadStatus = "Fetching USB configuration...", errorMessage = null, saveSuccess = false) }
         viewModelScope.launch {
+            // The Samba/FTP server settings live on the shared AiDisk page;
+            // only the account/folder tree lives on the protocol page.
+            // Fetch the shared page first so a cold open of the Samba or FTP
+            // screen does not show default settings (and then save them back).
+            val settingsPage = when {
+                page.contains("AiDisk_samba", ignoreCase = true) ||
+                    page.contains("AiDisk_ftp", ignoreCase = true) ->
+                    "Advanced_AiDisk_others.asp"
+                else -> null
+            }
+
+            if (settingsPage != null) {
+                val settingsResult = repository.getUsbShareConfig(settingsPage).first()
+                if (settingsResult.isFailure) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            loadProgress = 0f,
+                            errorMessage = settingsResult.exceptionOrNull()?.message
+                                ?: "Failed to load USB configuration"
+                        )
+                    }
+                    return@launch
+                }
+            }
+
             repository.getUsbShareConfig(page).collect { result ->
                 result.onSuccess { config ->
                     _uiState.update { it.copy(config = config, loadProgress = 1.0f, loadStatus = "USB settings loaded.", isLoading = false) }

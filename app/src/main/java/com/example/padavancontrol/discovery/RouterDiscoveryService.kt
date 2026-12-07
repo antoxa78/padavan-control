@@ -12,72 +12,59 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionSpec
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import com.example.padavancontrol.network.CertificatePinStore
+import com.example.padavancontrol.network.RetrofitClient
+import com.example.padavancontrol.network.buildTofuSslConfig
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.SocketTimeoutException
-import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
-import okhttp3.ConnectionSpec
-import com.example.padavancontrol.network.RetrofitClient
 
 object RouterDiscoveryService {
 
-    // A permissive OkHttpClient that bypasses SSL verification for local IPs
-    private val permissiveClient: OkHttpClient by lazy {
-        try {
-            val trustAllCerts = arrayOf<TrustManager>(
-                object : X509TrustManager {
-                    override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                    override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                    override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-                }
-            )
+    @Volatile
+    private var certificatePinStore: CertificatePinStore? = null
 
-            val sslContext = SSLContext.getInstance("SSL")
-            sslContext.init(null, trustAllCerts, java.security.SecureRandom())
-            
-            OkHttpClient.Builder()
-                .sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
-                .hostnameVerifier { hostname, _ -> isPrivateIp(hostname) }
-                .connectTimeout(2, TimeUnit.SECONDS)
-                .readTimeout(2, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .followSslRedirects(true)
-                .connectionSpecs(listOf(RetrofitClient.customConnectionSpec, ConnectionSpec.CLEARTEXT))
-                .build()
-        } catch (e: Exception) {
-            OkHttpClient.Builder()
-                .connectTimeout(2, TimeUnit.SECONDS)
-                .readTimeout(2, TimeUnit.SECONDS)
-                .connectionSpecs(listOf(RetrofitClient.customConnectionSpec, ConnectionSpec.CLEARTEXT))
-                .build()
-        }
+    fun configureCertificatePinStore(store: CertificatePinStore) {
+        certificatePinStore = store
     }
 
-    // A standard OkHttpClient for non-private IP queries
-    private val standardClient: OkHttpClient by lazy {
+    // Discovery uses normal platform TLS validation. Self-signed routers are
+    // accepted only when the caller supplies a pin store (manual login), not
+    // while blindly sweeping the subnet.
+    private val discoveryClient: OkHttpClient by lazy {
+        buildClient(connectTimeoutMs = 2_000, readTimeoutMs = 2_000)
+    }
+
+    // Short-timeout client used when sweeping the local subnet.
+    private val scanClient: OkHttpClient by lazy {
+        buildClient(connectTimeoutMs = 400, readTimeoutMs = 500)
+    }
+
+    private fun buildClient(connectTimeoutMs: Long, readTimeoutMs: Long): OkHttpClient =
         OkHttpClient.Builder()
-            .connectTimeout(2, TimeUnit.SECONDS)
-            .readTimeout(2, TimeUnit.SECONDS)
+            .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
             .connectionSpecs(listOf(RetrofitClient.customConnectionSpec, ConnectionSpec.CLEARTEXT))
             .build()
-    }
 
-    // Short-timeout cleartext client used when sweeping the local subnet.
-    // LAN hosts answer quickly; keeping this tight also frees sockets sooner.
-    private val scanClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(400, TimeUnit.MILLISECONDS)
-            .readTimeout(500, TimeUnit.MILLISECONDS)
-            .followRedirects(true)
-            .connectionSpecs(listOf(ConnectionSpec.CLEARTEXT))
+    private fun clientForUrl(url: String): OkHttpClient {
+        val parsed = url.toHttpUrlOrNull() ?: return discoveryClient
+        val pinStore = certificatePinStore
+        if (parsed.scheme != "https" || pinStore == null) return discoveryClient
+
+        val tlsConfig = buildTofuSslConfig(parsed.host, pinStore)
+        return discoveryClient.newBuilder()
+            .sslSocketFactory(tlsConfig.socketFactory, tlsConfig.trustManager)
+            .hostnameVerifier(tlsConfig.hostnameVerifier)
             .build()
     }
 
@@ -165,18 +152,28 @@ object RouterDiscoveryService {
 
     /**
      * Sweeps the phone's /24 in parallel. Detection is deliberately name
-     * agnostic: any HTTP /index.asp that challenges with Basic auth, identifies
+     * agnostic: any /index.asp that challenges with Basic auth, identifies
      * itself as httpd, or contains known Padavan UI markers is returned.
-     */
-    /**
-     * Sweeps the phone's /24 with a deliberately small concurrency and a
-     * little jitter. A 32-way burst can momentarily overload weak routers
-     * that also serve DHCP/DNS for the LAN, causing browser DNS timeouts.
+     *
+     * The sweep is done with a deliberately small concurrency and a little
+     * jitter. A 32-way burst can momentarily overload weak routers that also
+     * serve DHCP/DNS for the LAN, causing browser DNS timeouts. HTTP is tried
+     * first; HTTPS is only swept when nothing answered, so LANs with a normal
+     * HTTP router are not probed twice.
      */
     suspend fun scanLocalSubnet(context: Context): List<String> = coroutineScope {
         val ips = localSubnetIps(context)
         if (ips.isEmpty())
             return@coroutineScope emptyList()
+
+        val httpRouters = sweepSubnet(ips, "http")
+        if (httpRouters.isNotEmpty()) return@coroutineScope httpRouters
+
+        // Padavan can be configured to serve its admin UI over TLS only.
+        sweepSubnet(ips, "https")
+    }
+
+    private suspend fun sweepSubnet(ips: List<String>, scheme: String): List<String> = coroutineScope {
         val limiter = Semaphore(12)
         ips.map { ip ->
             async(Dispatchers.IO) {
@@ -184,67 +181,110 @@ object RouterDiscoveryService {
                     // Spread ARP/HTTP probes instead of firing them in a tight
                     // burst. This has negligible impact on total scan time.
                     delay(5L + kotlin.random.Random.nextLong(20L))
-                    if (probeWith(ip, scanClient)) ip else null
+                    probeBaseUrl("$scheme://$ip", scanClient)
                 }
             }
         }.awaitAll()
             .filterNotNull()
+            .distinct()
             .sortedBy { it.substringAfterLast('.').toIntOrNull() ?: 0 }
     }
 
-    suspend fun probeIp(ip: String): Boolean {
-        val client = if (isPrivateIp(ip)) permissiveClient else standardClient
-        return probeWith(ip, client)
+    suspend fun probeIp(ip: String): Boolean = resolveRouterBaseUrl(ip) != null
+
+    /**
+     * Resolves the working base URL (scheme included) for a router address.
+     * A bare IP or hostname is tried over HTTP first and then HTTPS, so a
+     * router that only serves its web UI over TLS can still be reached.
+     */
+    suspend fun resolveRouterBaseUrl(address: String): String? {
+        for (baseUrl in candidateBaseUrls(address)) {
+            val resolved = probeBaseUrl(baseUrl, clientForUrl(baseUrl))
+            if (resolved != null) return resolved
+        }
+        return null
     }
 
     /**
-     * Name-agnostic router probe.
+     * Returns the base URLs (possibly both HTTP and HTTPS) worth probing for
+     * the supplied address. Explicit schemes and HTTPS-only ports are
+     * respected, while bare addresses fall back to HTTPS after HTTP.
      */
-    private suspend fun probeWith(ip: String, client: OkHttpClient): Boolean = withContext(Dispatchers.IO) {
-        val formattedUrl = if (ip.startsWith("http://") || ip.startsWith("https://")) {
-            ip.removeSuffix("/") + "/index.asp"
+    internal fun candidateBaseUrls(address: String): List<String> {
+        val trimmed = address.trim().trimEnd('/')
+        if (trimmed.isEmpty()) return emptyList()
+
+        val scheme = when {
+            trimmed.startsWith("http://", ignoreCase = true) -> "http"
+            trimmed.startsWith("https://", ignoreCase = true) -> "https"
+            else -> null
+        }
+        val withoutScheme = if (scheme != null) trimmed.substringAfter("://") else trimmed
+        val authority = withoutScheme.substringBefore('/')
+        if (authority.isBlank()) return emptyList()
+
+        if (scheme != null) return listOf("$scheme://$authority")
+
+        val isHttpsPort = authority.endsWith(":443") || authority.endsWith(":8443")
+        return if (isHttpsPort) {
+            listOf("https://$authority")
         } else {
-            val isHttpsPort = ip.endsWith(":443") || ip.contains(":443/") ||
-                              ip.endsWith(":8443") || ip.contains(":8443/")
-            val scheme = if (isHttpsPort) "https://" else "http://"
-            "$scheme$ip/index.asp"
+            listOf("http://$authority", "https://$authority")
         }
+    }
 
-        try {
-            val request = Request.Builder().url(formattedUrl).build()
-            client.newCall(request).execute().use { response ->
-                // Any Basic-auth challenge on index.asp is a candidate. The
-                // router's realm/name may differ between Padavan builds.
-                val authHeader = response.header("WWW-Authenticate")
-                if (authHeader != null && authHeader.contains("Basic", ignoreCase = true)) {
-                    return@withContext true
-                }
+    /**
+     * Name-agnostic router probe. Returns the canonical base URL that
+     * answered, which may differ from [baseUrl] after a redirect.
+     */
+    private suspend fun probeBaseUrl(baseUrl: String, client: OkHttpClient): String? =
+        withContext(Dispatchers.IO) {
+            try {
+                val request = Request.Builder().url("$baseUrl/index.asp").build()
+                client.newCall(request).execute().use { response ->
+                    if (!isPadavanResponse(response)) return@withContext null
 
-                // Some firmware serves index.asp without auth but identifies
-                // itself via the httpd server header.
-                val server = response.header("Server")
-                if (server != null && server.contains("httpd", ignoreCase = true)) {
-                    return@withContext true
+                    val finalUrl = response.request.url
+                    val isDefaultPort =
+                        (finalUrl.scheme == "http" && finalUrl.port == 80) ||
+                            (finalUrl.scheme == "https" && finalUrl.port == 443)
+                    val host = if (finalUrl.host.contains(':')) "[${finalUrl.host}]" else finalUrl.host
+                    val port = if (isDefaultPort) "" else ":${finalUrl.port}"
+                    return@withContext "${finalUrl.scheme}://$host$port"
                 }
-
-                if (response.isSuccessful) {
-                    val body = response.body.string()
-                    if (body.contains("<title>Padavan", ignoreCase = true) ||
-                        body.contains("Padavan", ignoreCase = true) ||
-                        body.contains("RT-N56U", ignoreCase = true) ||
-                        body.contains("RM-AC2100", ignoreCase = true) ||
-                        body.contains("/bootstrap.js", ignoreCase = true) ||
-                        body.contains("/bootstrap/js/bootstrap.min.js", ignoreCase = true) ||
-                        body.contains("/state.js", ignoreCase = true) ||
-                        body.contains("login.js", ignoreCase = true)) {
-                        return@withContext true
-                    }
-                }
+            } catch (e: Exception) {
+                // Silently ignore connection errors during network discovery scans
+                null
             }
-        } catch (e: Exception) {
-            // Silently ignore connection errors during network discovery scans
         }
-        return@withContext false
+
+    private fun isPadavanResponse(response: okhttp3.Response): Boolean {
+        // Any Basic-auth challenge on index.asp is a candidate. The
+        // router's realm/name may differ between Padavan builds.
+        val authHeader = response.header("WWW-Authenticate")
+        if (authHeader != null && authHeader.contains("Basic", ignoreCase = true)) {
+            return true
+        }
+
+        // Some firmware serves index.asp without auth but identifies
+        // itself via the httpd server header.
+        val server = response.header("Server")
+        if (server != null && server.contains("httpd", ignoreCase = true)) {
+            return true
+        }
+
+        if (response.isSuccessful) {
+            val body = response.body.string()
+            return body.contains("<title>Padavan", ignoreCase = true) ||
+                body.contains("Padavan", ignoreCase = true) ||
+                body.contains("RT-N56U", ignoreCase = true) ||
+                body.contains("RM-AC2100", ignoreCase = true) ||
+                body.contains("/bootstrap.js", ignoreCase = true) ||
+                body.contains("/bootstrap/js/bootstrap.min.js", ignoreCase = true) ||
+                body.contains("/state.js", ignoreCase = true) ||
+                body.contains("login.js", ignoreCase = true)
+        }
+        return false
     }
 
     /**
@@ -304,13 +344,11 @@ object RouterDiscoveryService {
                         if (locationUrl != null) {
                             // Verify if it is Padavan
                             if (verifyUpnpDevice(locationUrl)) {
-                                discoveredIps.add(ip)
+                                resolveRouterBaseUrl(ip)?.let { discoveredIps.add(it) }
                             }
                         } else {
                             // Fast check/probe if no LOCATION header (fallback)
-                            if (probeIp(ip)) {
-                                discoveredIps.add(ip)
-                            }
+                            resolveRouterBaseUrl(ip)?.let { discoveredIps.add(it) }
                         }
                     }
                 } catch (e: SocketTimeoutException) {
@@ -328,7 +366,7 @@ object RouterDiscoveryService {
     }
 
     private suspend fun verifyUpnpDevice(locationUrl: String): Boolean = withContext(Dispatchers.IO) {
-        val client = if (isPrivateIp(locationUrl)) permissiveClient else standardClient
+        val client = clientForUrl(locationUrl)
         try {
             val request = Request.Builder().url(locationUrl).build()
             client.newCall(request).execute().use { response ->

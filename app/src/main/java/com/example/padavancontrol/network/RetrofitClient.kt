@@ -1,16 +1,14 @@
 package com.example.padavancontrol.network
 
+import okhttp3.ConnectionSpec
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.TlsVersion
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.scalars.ScalarsConverterFactory
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
-import java.security.cert.X509Certificate
-import okhttp3.ConnectionSpec
-import okhttp3.TlsVersion
 
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -35,7 +33,11 @@ object RetrofitClient {
         _unauthorizedEvents.tryEmit(Unit)
     }
 
+    @Volatile
     private var currentIp: String? = null
+
+    @Volatile
+    private var certificatePinStore: CertificatePinStore? = null
 
     @Volatile
     private var usernameProvider: () -> String = { "" }
@@ -59,7 +61,8 @@ object RetrofitClient {
     fun initialize(
         ipAddress: String,
         usernameProvider: () -> String,
-        passwordProvider: () -> String
+        passwordProvider: () -> String,
+        certificatePinStore: CertificatePinStore? = null
     ) {
         val formattedIp = formatIp(ipAddress)
 
@@ -67,6 +70,9 @@ object RetrofitClient {
         if (formattedIp == currentIp && apiServiceInstance != null) {
             this.usernameProvider = usernameProvider
             this.passwordProvider = passwordProvider
+            if (certificatePinStore != null) {
+                this.certificatePinStore = certificatePinStore
+            }
             return
         }
 
@@ -75,12 +81,18 @@ object RetrofitClient {
             if (formattedIp == currentIp && apiServiceInstance != null) {
                 this.usernameProvider = usernameProvider
                 this.passwordProvider = passwordProvider
+                if (certificatePinStore != null) {
+                    this.certificatePinStore = certificatePinStore
+                }
                 return
             }
 
             this.currentIp = formattedIp
             this.usernameProvider = usernameProvider
             this.passwordProvider = passwordProvider
+            if (certificatePinStore != null) {
+                this.certificatePinStore = certificatePinStore
+            }
             rebuildClient()
         }
     }
@@ -93,11 +105,15 @@ object RetrofitClient {
     fun forceReinitialize(
         ipAddress: String,
         usernameProvider: () -> String,
-        passwordProvider: () -> String
+        passwordProvider: () -> String,
+        certificatePinStore: CertificatePinStore? = null
     ) {
         this.currentIp = formatIp(ipAddress)
         this.usernameProvider = usernameProvider
         this.passwordProvider = passwordProvider
+        if (certificatePinStore != null) {
+            this.certificatePinStore = certificatePinStore
+        }
         rebuildClient()
     }
 
@@ -119,6 +135,9 @@ object RetrofitClient {
         val scheme = if (isHttpsPort) "https://" else "http://"
         return if (trimmed.endsWith("/")) "$scheme$trimmed" else "$scheme$trimmed/"
     }
+
+    private val currentOrigin: HttpUrl?
+        get() = currentIp?.toHttpUrlOrNull()
 
     private val allowedCipherSuites = listOf(
         // DH+AESGCM
@@ -176,13 +195,7 @@ object RetrofitClient {
         val authInterceptor = BasicAuthInterceptor(
             usernameProvider = { this.usernameProvider() },
             passwordProvider = { this.passwordProvider() },
-            targetHostProvider = {
-                try {
-                    java.net.URI(currentIp ?: "").host ?: ""
-                } catch (e: Exception) {
-                    ""
-                }
-            }
+            targetOriginProvider = { currentOrigin }
         )
 
         val timeoutInterceptor = okhttp3.Interceptor { chain ->
@@ -199,7 +212,8 @@ object RetrofitClient {
 
         val authenticator = BasicAuthenticator(
             usernameProvider = { this.usernameProvider() },
-            passwordProvider = { this.passwordProvider() }
+            passwordProvider = { this.passwordProvider() },
+            expectedOriginProvider = { currentOrigin }
         )
 
         val clientBuilder = OkHttpClient.Builder()
@@ -212,25 +226,14 @@ object RetrofitClient {
             .writeTimeout(5, TimeUnit.SECONDS)
             .connectionSpecs(listOf(customConnectionSpec, ConnectionSpec.CLEARTEXT))
 
-        val isHttps = currentIp?.startsWith("https://") == true
-        if (isHttps) {
-            try {
-                val trustAllCerts = arrayOf<TrustManager>(
-                    object : X509TrustManager {
-                        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                        override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-                    }
-                )
-
-                val sslContext = SSLContext.getInstance("TLS")
-                sslContext.init(null, trustAllCerts, java.security.SecureRandom())
-                
-                clientBuilder.sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
-                clientBuilder.hostnameVerifier { _, _ -> true }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+        val origin = currentOrigin
+        if (origin?.scheme == "https") {
+            // Platform-trusted certificates are accepted normally. Padavan's
+            // self-signed certificate is pinned on first use and must match
+            // on every later connection; there is no trust-all path.
+            val tlsConfig = buildTofuSslConfig(origin.host, certificatePinStore)
+            clientBuilder.sslSocketFactory(tlsConfig.socketFactory, tlsConfig.trustManager)
+            clientBuilder.hostnameVerifier(tlsConfig.hostnameVerifier)
         }
 
         val client = clientBuilder.build()

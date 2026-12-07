@@ -42,6 +42,7 @@ import com.example.padavancontrol.ui.screens.AdvancedWirelessScreen
 import com.example.padavancontrol.ui.screens.AdvancedLanScreen
 import com.example.padavancontrol.ui.screens.AdvancedWanScreen
 import com.example.padavancontrol.ui.screens.AdvancedFirewallScreen
+import com.example.padavancontrol.ui.screens.AdvancedAdblockScreen
 import com.example.padavancontrol.ui.screens.AdvancedUsbScreen
 import com.example.padavancontrol.ui.screens.AdvancedAdminScreen
 import com.example.padavancontrol.ui.screens.AdvancedScriptScreen
@@ -58,6 +59,7 @@ import com.example.padavancontrol.ui.viewmodels.AdvancedWirelessViewModel
 import com.example.padavancontrol.ui.viewmodels.AdvancedLanViewModel
 import com.example.padavancontrol.ui.viewmodels.AdvancedWanViewModel
 import com.example.padavancontrol.ui.viewmodels.AdvancedFirewallViewModel
+import com.example.padavancontrol.ui.viewmodels.AdvancedAdblockViewModel
 import com.example.padavancontrol.ui.viewmodels.AdvancedUsbViewModel
 import com.example.padavancontrol.ui.viewmodels.AdvancedAdminViewModel
 import com.example.padavancontrol.ui.viewmodels.AdvancedScriptViewModel
@@ -106,6 +108,7 @@ private class AppViewModels(provider: ViewModelProvider) {
     val advancedLan: AdvancedLanViewModel by lazy { provider[AdvancedLanViewModel::class.java] }
     val advancedWan: AdvancedWanViewModel by lazy { provider[AdvancedWanViewModel::class.java] }
     val advancedFirewall: AdvancedFirewallViewModel by lazy { provider[AdvancedFirewallViewModel::class.java] }
+    val advancedAdblock: AdvancedAdblockViewModel by lazy { provider[AdvancedAdblockViewModel::class.java] }
     val advancedUsb: AdvancedUsbViewModel by lazy { provider[AdvancedUsbViewModel::class.java] }
     val advancedAdmin: AdvancedAdminViewModel by lazy { provider[AdvancedAdminViewModel::class.java] }
     val advancedScript: AdvancedScriptViewModel by lazy { provider[AdvancedScriptViewModel::class.java] }
@@ -174,8 +177,20 @@ fun MainNavigationContent(
     val backStack = rememberNavBackStack(startKey)
     val currentKey = backStack.lastOrNull()
 
+    var showUsbApplications by remember { mutableStateOf(true) }
+    LaunchedEffect(currentKey, repository) {
+        if (currentKey == Login) return@LaunchedEffect
+        repository.getUsbCapabilities()?.let { capabilities ->
+            showUsbApplications = capabilities.hasUsb
+        }
+    }
+
     LaunchedEffect(credentialStore, backStack) {
         RetrofitClient.unauthorizedEvents.collect {
+            // A wrong password during login is not an expired session. Do not
+            // erase credentials that are still remembered from a prior login.
+            if (backStack.lastOrNull() == Login) return@collect
+
             credentialStore.clearCredentials()
             backStack.clear()
             backStack.add(Login)
@@ -200,7 +215,8 @@ fun MainNavigationContent(
                     onNavigateToPage = { pageKey ->
                         scope.launch { drawerState.close() }
                         backStack.add(pageKey)
-                    }
+                    },
+                    showUsbApplications = showUsbApplications
                 )
             }
         }
@@ -415,6 +431,7 @@ fun MainNavigationContent(
                 entry<FirewallMacFilter> { AdvancedFirewallScreen("MACFilter", viewModel = vms.advancedFirewall, repository = repository, onNavigateBack = { backStack.removeLastOrNull() }, modifier = Modifier) }
                 entry<FirewallServicesFilter> { AdvancedFirewallScreen("ServicesFilter", viewModel = vms.advancedFirewall, repository = repository, onNavigateBack = { backStack.removeLastOrNull() }, modifier = Modifier) }
                 entry<FirewallDnsIpsetFilter> { AdvancedFirewallScreen("DnsIpsetFilter", viewModel = vms.advancedFirewall, repository = repository, onNavigateBack = { backStack.removeLastOrNull() }, modifier = Modifier) }
+                entry<AdblockSettings> { AdvancedAdblockScreen(viewModel = vms.advancedAdblock, onNavigateBack = { backStack.removeLastOrNull() }, modifier = Modifier) }
                 
                 // USB Application
                 entry<UsbCommon> { AdvancedUsbScreen("Common", viewModel = vms.advancedUsb, onNavigateBack = { backStack.removeLastOrNull() }, modifier = Modifier) }

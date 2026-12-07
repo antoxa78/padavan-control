@@ -92,6 +92,10 @@ data object FirewallServicesFilter : NavKey
 @Serializable
 data object FirewallDnsIpsetFilter : NavKey
 
+// Ad Blocking (Padavan-4 built-in adblock)
+@Serializable
+data object AdblockSettings : NavKey
+
 // USB Application
 @Serializable
 data object UsbCommon : NavKey

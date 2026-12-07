@@ -112,7 +112,7 @@ fun AdvancedFirewallScreen(
             "URLFilter" -> "Firewall - URL blocked keywords"
             "MACFilter" -> "Firewall - Hardware MAC Filter"
             "ServicesFilter" -> "Firewall - Network Services Filter"
-            "DnsIpsetFilter" -> "Firewall - Domain DNS Blacklist"
+            "DnsIpsetFilter" -> "Ad Blocking - DNS Blacklist & DoH"
             else -> "Firewall settings"
         }
     }

@@ -52,6 +52,9 @@ class AppViewModelFactory(
             
             modelClass.isAssignableFrom(AdvancedFirewallViewModel::class.java) ->
                 AdvancedFirewallViewModel(repository) as T
+
+            modelClass.isAssignableFrom(AdvancedAdblockViewModel::class.java) ->
+                AdvancedAdblockViewModel(repository) as T
             
             modelClass.isAssignableFrom(AdvancedUsbViewModel::class.java) ->
                 AdvancedUsbViewModel(repository) as T

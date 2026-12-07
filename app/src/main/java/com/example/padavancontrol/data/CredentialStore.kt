@@ -7,8 +7,9 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.example.padavancontrol.network.CertificatePinStore
 
-class CredentialStore(context: Context) {
+class CredentialStore(context: Context) : CertificatePinStore {
     private val masterKey = MasterKey.Builder(context)
         .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
         .build()
@@ -30,6 +31,14 @@ class CredentialStore(context: Context) {
         }
     }
 
+    /**
+     * Password for the current app session. This keeps authentication working
+     * when the user does not want the password persisted, without writing it
+     * to disk.
+     */
+    @Volatile
+    private var sessionPassword: String? = null
+
     private fun createEncryptedSharedPreferences(context: Context, key: MasterKey): SharedPreferences {
         return EncryptedSharedPreferences.create(
             context,
@@ -47,12 +56,17 @@ class CredentialStore(context: Context) {
         remember: Boolean,
         useBiometric: Boolean
     ) {
+        sessionPassword = password
         sharedPreferences.edit {
             putString("username", username)
             putString("router_ip", ipAddress)
-            putString("password", password)
             putBoolean("remember_credentials", remember)
             putBoolean("use_biometric", useBiometric)
+            if (remember) {
+                putString("password", password)
+            } else {
+                remove("password")
+            }
         }
     }
 
@@ -60,13 +74,16 @@ class CredentialStore(context: Context) {
     fun getRouterIp(): String =
         sharedPreferences.getString("router_ip", "192.168.2.2") ?: "192.168.2.2"
 
-    fun getPassword(): String = sharedPreferences.getString("password", "") ?: ""
+    fun getPassword(): String =
+        sessionPassword ?: sharedPreferences.getString("password", "") ?: ""
+
     fun isRememberCredentials(): Boolean =
         sharedPreferences.getBoolean("remember_credentials", false)
 
     fun isUseBiometric(): Boolean = sharedPreferences.getBoolean("use_biometric", false)
 
     fun clearCredentials() {
+        sessionPassword = null
         sharedPreferences.edit {
             remove("username")
             remove("password")
@@ -95,5 +112,27 @@ class CredentialStore(context: Context) {
 
     fun setOnboardingCompleted(completed: Boolean) {
         sharedPreferences.edit { putBoolean("onboarding_completed", completed) }
+    }
+
+    override fun getCertificatePin(host: String): String? =
+        sharedPreferences.getString(certificatePinKey(host), null)
+
+    override fun saveCertificatePin(host: String, fingerprint: String) {
+        sharedPreferences.edit { putString(certificatePinKey(host), fingerprint) }
+    }
+
+    override fun clearCertificatePins() {
+        val pinKeys = sharedPreferences.all.keys.filter { it.startsWith(CERTIFICATE_PIN_PREFIX) }
+        if (pinKeys.isEmpty()) return
+        sharedPreferences.edit {
+            pinKeys.forEach { remove(it) }
+        }
+    }
+
+    private fun certificatePinKey(host: String): String =
+        "$CERTIFICATE_PIN_PREFIX${host.lowercase()}"
+
+    private companion object {
+        const val CERTIFICATE_PIN_PREFIX = "tls_cert_pin_"
     }
 }

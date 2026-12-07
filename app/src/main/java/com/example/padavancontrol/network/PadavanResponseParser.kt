@@ -8,6 +8,7 @@ import com.example.padavancontrol.data.models.WirelessConfig
 import com.example.padavancontrol.data.models.WirelessMacFilterRule
 import com.example.padavancontrol.data.models.FirewallConfig
 import com.example.padavancontrol.data.models.UsbShareConfig
+import com.example.padavancontrol.data.models.UsbCapabilities
 import com.example.padavancontrol.data.models.FolderPermission
 import com.example.padavancontrol.data.models.ShareNode
 import com.example.padavancontrol.data.models.ServiceFilterRule
@@ -15,6 +16,10 @@ import com.example.padavancontrol.data.models.MacFilterRule
 import com.example.padavancontrol.data.models.AdminConfig
 import com.example.padavancontrol.data.models.ScriptConfig
 import com.example.padavancontrol.data.models.VpnConfig
+import com.example.padavancontrol.data.models.AdblockConfig
+import com.example.padavancontrol.data.models.AdblockPage
+import com.example.padavancontrol.data.models.AdblockSource
+import com.example.padavancontrol.data.models.AdblockStatus
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import java.util.regex.Pattern
@@ -232,44 +237,65 @@ object PadavanResponseParser {
             val matcher = pattern.matcher(html)
             if (matcher.find()) {
                 val arrayContent = matcher.group(1)?.trim() ?: ""
-                if (arrayContent.isEmpty()) return clients
 
-                // Padavan output format is: [IP, MAC, DeviceName, Type, http, staled]
-                var jsonStr = "[$arrayContent]"
-                jsonStr = jsonStr.replace("'", "\"")
-                val jsonArray = gson.fromJson(jsonStr, com.google.gson.JsonArray::class.java)
+                if (arrayContent.isNotEmpty()) {
+                    // Padavan output format: [IP, MAC, DeviceName, Type, http, staled]
+                    var jsonStr = "[$arrayContent]"
+                    jsonStr = jsonStr.replace("'", "\"")
+                    val jsonArray = gson.fromJson(jsonStr, com.google.gson.JsonArray::class.java)
 
-                for (item in jsonArray) {
-                    if (!item.isJsonArray) continue
-                    val arr = item.asJsonArray
-                    
-                    val ip = if (arr.size() > 0 && !arr[0].isJsonNull) arr[0].asString else ""
-                    val rawMac = if (arr.size() > 1 && !arr[1].isJsonNull) arr[1].asString else ""
-                    val mac = normalizeMacAddress(rawMac)
-                    val hostname = if (arr.size() > 2 && !arr[2].isJsonNull) arr[2].asString else ""
-                    
-                    val rssi = wirelessMap[mac] ?: ""
-                    val isWireless = wirelessMap.containsKey(mac)
-                    
-                    val connectionType = when {
-                        w5gMacs.contains(mac) -> "5G"
-                        w2gMacs.contains(mac) -> "2.4G"
-                        isWireless -> "Wireless"
-                        else -> "Wired"
+                    for (item in jsonArray) {
+                        if (!item.isJsonArray) continue
+                        val arr = item.asJsonArray
+
+                        val ip = if (arr.size() > 0 && !arr[0].isJsonNull) arr[0].asString else ""
+                        val rawMac = if (arr.size() > 1 && !arr[1].isJsonNull) arr[1].asString else ""
+                        val mac = normalizeMacAddress(rawMac)
+                        val hostname = if (arr.size() > 2 && !arr[2].isJsonNull) arr[2].asString else ""
+
+                        val rssi = wirelessMap[mac] ?: ""
+                        val isWireless = wirelessMap.containsKey(mac)
+
+                        val connectionType = when {
+                            w5gMacs.contains(mac) -> "5G"
+                            w2gMacs.contains(mac) -> "2.4G"
+                            isWireless -> "Wireless"
+                            else -> "Wired"
+                        }
+
+                        val isOnline =
+                            if (arr.size() > 5 && !arr[5].isJsonNull) arr[5].asString == "0" else true
+                        val blockIndex = blockedMap[mac] ?: -1
+
+                        clients.add(
+                            LanClient(
+                                ipAddress = ip,
+                                macAddress = mac,
+                                hostname = if (hostname.isEmpty() || hostname == "*") "Unknown Device" else hostname,
+                                isOnline = isOnline,
+                                connectionType = connectionType,
+                                rssi = rssi,
+                                blockIndex = blockIndex
+                            )
+                        )
                     }
-                    
-                    val isOnline = if (arr.size() > 5 && !arr[5].isJsonNull) arr[5].asString == "0" else true
-                    val blockIndex = blockedMap[mac] ?: -1
+                }
+            }
 
+            // The stock clients page also renders blocked devices that are
+            // currently offline (it synthesizes rows from list_of_BlockedClient).
+            // Without this, a device that was blocked and then went offline
+            // disappears from the app and can never be unblocked.
+            blockedMap.forEach { (mac, index) ->
+                if (clients.none { it.macAddress == mac }) {
                     clients.add(
                         LanClient(
-                            ipAddress = ip,
+                            ipAddress = "*",
                             macAddress = mac,
-                            hostname = if (hostname.isEmpty() || hostname == "*") "Unknown Device" else hostname,
-                            isOnline = isOnline,
-                            connectionType = connectionType,
-                            rssi = rssi,
-                            blockIndex = blockIndex
+                            hostname = "Blocked device",
+                            isOnline = false,
+                            connectionType = "Wired",
+                            blockIndex = index
                         )
                     )
                 }
@@ -331,6 +357,129 @@ object PadavanResponseParser {
             e.printStackTrace()
         }
         return null
+    }
+
+    /**
+     * Parses the firmware's built-in Adblock page
+     * (Advanced_Adblock_Content.asp).
+     */
+    fun parseAdblockPage(html: String): AdblockPage {
+        val presetMask = cachedPattern("var\\s+presetMask\\s*=\\s*parseInt\\('(\\d+)'")
+            .matcher(html).let { if (it.find()) it.group(1)?.toIntOrNull() else null }
+            ?: extractValue(html, "adblock_presets").toIntOrNull()
+            ?: 52
+
+        val sourceStatus = mutableMapOf<String, List<String>>()
+        extractTextareaById(html, "sourceStatusData")
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { line ->
+                val parts = line.split('|')
+                if (parts.size >= 3) sourceStatus[parts[0]] = parts
+            }
+
+        val sources = extractTextareaById(html, "presetConfigData")
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .mapNotNull { line ->
+                val parts = line.split('|', limit = 4)
+                if (parts.size < 3) return@mapNotNull null
+                val idx = parts[0].toIntOrNull() ?: return@mapNotNull null
+                val url = decodeHtmlEntities(parts[2])
+                val status = sourceStatus[url]
+                AdblockSource(
+                    index = idx,
+                    label = decodeHtmlEntities(parts[1]),
+                    url = url,
+                    recommended = parts.getOrNull(3) == "1",
+                    enabled = (presetMask and (1 shl idx)) != 0,
+                    lineCount = status?.getOrNull(1) ?: "",
+                    state = status?.getOrNull(2) ?: "",
+                    updatedAt = status?.getOrNull(3) ?: "",
+                    sourceUpdatedAt = status?.getOrNull(4) ?: ""
+                )
+            }
+            .sortedBy { it.index }
+
+        val enabled = extractValue(html, "adblock_enable").let {
+            if (it.isEmpty()) true else it == "1"
+        }
+        val interval = extractValue(html, "adblock_interval").ifEmpty { "weekly" }
+        val updateHour = (extractValue(html, "adblock_update_hour").toIntOrNull() ?: 4).coerceIn(0, 23)
+        val updateMinute = (extractValue(html, "adblock_update_min").toIntOrNull() ?: 15).coerceIn(0, 59)
+        val blockDoh = extractValue(html, "adblock_doh_block").let {
+            if (it.isEmpty()) true else it == "1"
+        }
+        val dnsRedirect = extractValue(html, "adblock_dns_redirect").let {
+            if (it.isEmpty()) true else it == "1"
+        }
+        val rejectRebind = extractValue(html, "adblock_rebind") == "1"
+
+        val extraSources = extractTextareaById(html, "extraSourcesData")
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+        val pauseUntil = cachedPattern("var\\s+pauseUntil\\s*=\\s*parseInt\\('(\\d+)'")
+            .matcher(html).let { if (it.find()) it.group(1)?.toLongOrNull() else null } ?: 0L
+        val currentPhase = cachedPattern("var\\s+currentPhase\\s*=\\s*'([^']*)'")
+            .matcher(html).let { if (it.find()) it.group(1) ?: "idle" else "idle" }
+        val configDirty = cachedPattern("var\\s+configDirty\\s*=\\s*'([01])'\\s*===\\s*'1'")
+            .matcher(html).let { it.find() && it.group(1) == "1" }
+
+        val status = AdblockStatus(
+            enabled = enabled,
+            pausedUntil = pauseUntil,
+            currentPhase = currentPhase,
+            configDirty = configDirty,
+            lastUpdate = extractElementText(html, "lastUpdate"),
+            lastAttempt = extractElementText(html, "lastAttempt"),
+            blockedStats = extractElementText(html, "blockedStats"),
+            domainStatus = extractElementText(html, "statusText"),
+            scheduleSummary = extractElementText(html, "scheduleShort")
+        )
+
+        return AdblockPage(
+            config = AdblockConfig(
+                enabled = enabled,
+                interval = interval,
+                updateHour = updateHour,
+                updateMinute = updateMinute,
+                presetMask = presetMask,
+                extraSources = extraSources,
+                customDomains = extractTextarea(html, "adblock_custom"),
+                allowedDomains = extractTextarea(html, "adblock_allow"),
+                wildcardDomains = extractTextarea(html, "adblock_wildcard"),
+                blockDoh = blockDoh,
+                dnsRedirect = dnsRedirect,
+                rejectRebind = rejectRebind
+            ),
+            sources = sources,
+            status = status
+        )
+    }
+
+    private fun extractTextareaById(html: String, id: String): String {
+        val pattern = cachedPattern(
+            "<textarea[^>]*?id=\"$id\"[^>]*?>(.*?)</textarea>",
+            Pattern.DOTALL or Pattern.CASE_INSENSITIVE
+        )
+        val matcher = pattern.matcher(html)
+        return if (matcher.find()) decodeHtmlEntities(matcher.group(1) ?: "") else ""
+    }
+
+    private fun extractElementText(html: String, id: String): String {
+        val pattern = cachedPattern(
+            "<(?:span|div)[^>]*?id=\"$id\"[^>]*?>(.*?)</(?:span|div)>",
+            Pattern.DOTALL or Pattern.CASE_INSENSITIVE
+        )
+        val matcher = pattern.matcher(html)
+        if (!matcher.find()) return ""
+        return decodeHtmlEntities((matcher.group(1) ?: "").replace(Regex("<[^>]+>"), " "))
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 
     fun parseTrafficStats(html: String): Map<String, Pair<Long, Long>> {
@@ -1489,6 +1638,44 @@ object PadavanResponseParser {
         )
     }
 
+    /**
+     * Parses the USB capability helpers from Padavan's `state.js`.
+     * Returns null when the firmware does not define them (older builds), so
+     * callers can keep USB features visible instead of hiding them blindly.
+     */
+    fun parseUsbCapabilities(stateJs: String): UsbCapabilities? {
+        if (stateJs.isBlank()) return null
+
+        fun value(name: String): Int? {
+            val pattern = cachedPattern(
+                "function\\s+${Regex.escape(name)}\\s*\\(\\)\\s*\\{\\s*return\\s+(\\d+)"
+            )
+            return pattern.matcher(stateJs).let {
+                if (it.find()) it.group(1)?.toIntOrNull() else null
+            }
+        }
+
+        val usb = value("support_usb")
+        val storage = value("support_storage")
+        val numUsb = value("support_num_usb")
+        val usb3 = value("support_usb3")
+
+        if (usb == null && storage == null && numUsb == null && usb3 == null) {
+            return null
+        }
+
+        val usbValue = usb ?: 0
+        val storageValue = storage ?: 0
+        val numUsbValue = numUsb ?: 0
+
+        return UsbCapabilities(
+            hasUsb = usbValue > 0 || storageValue > 0 || numUsbValue > 0,
+            hasStorage = storageValue > 0,
+            usbPortCount = numUsbValue,
+            hasUsb3 = (usb3 ?: 0) > 0
+        )
+    }
+
     fun parseUsbShareConfig(
         html: String,
         existingConfig: UsbShareConfig = UsbShareConfig()
@@ -1984,6 +2171,35 @@ object PadavanResponseParser {
         return networks
     }
 
+    /**
+     * A successful login must return a real Padavan administration page, not
+     * just any HTTP 200 (captive portals and expired-session placeholders also
+     * answer 200). The stock index page loads `/state.js` and calls
+     * `show_menu(...)`; most other admin pages share those markers.
+     */
+    /**
+     * Padavan replaces `index.asp` with `Nologin.asp` when the supplied
+     * credentials are valid but another client already owns the session.
+     * That page must not be mistaken for a successful login.
+     */
+    fun isAnotherSessionPage(html: String): Boolean {
+        if (html.isBlank()) return false
+        // The element id survives localization; the login_hint placeholders
+        // are translated before the page reaches the client.
+        return html.contains("logined_ip_str", ignoreCase = true)
+    }
+
+    fun isPadavanAdminPage(html: String): Boolean {
+        if (html.isBlank()) return false
+        val hasStateScript = html.contains("/state.js", ignoreCase = true)
+        val hasMenu = html.contains("show_menu(", ignoreCase = true)
+        val hasProductId = html.contains("product_id", ignoreCase = true)
+        val hasDeviceMap = html.contains("device-map/", ignoreCase = true)
+        return hasProductId ||
+            (hasStateScript && (hasMenu || hasDeviceMap)) ||
+            (hasMenu && hasDeviceMap)
+    }
+
     fun parseHardwareModel(html: String): String? {
         try {
             val patterns = listOf(
@@ -2064,6 +2280,10 @@ object PadavanResponseParser {
             .replace("&apos;", "'")
             .replace("&nbsp;", " ")
             .replace("&#x27;", "'")
+            .replace("&#10;", "\n")
+            .replace("&#13;", "\r")
+            .replace("&#38;", "&")
+            .replace("&#x26;", "&")
             .trim()
     }
 

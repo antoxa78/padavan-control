@@ -6,6 +6,24 @@ Source copied from the patched fork:
 - Original release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.3-fixes
 - New signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.5-fixes
 
+## Unreleased review fixes
+
+- State-changing requests now include same-origin `Referer`/`Origin` headers. Recent Padavan builds return `403 Cross-origin request rejected` otherwise.
+- Wake-on-LAN now uses `POST wol_action.asp`; this firmware returns `405 Method Not Allowed` for GET.
+- Block/unblock and advanced MAC-filter changes use the stock group Add/Del plus ` Restart ` flow so the firewall restarts and NVRAM is committed.
+- Static routes use the firmware field name `sr_matric_x_0` and a follow-up ` Restart ` without overwriting the enable toggles.
+- `applySettings`/`commitFlash`/backup/firmware-upload responses are validated instead of trusting HTTP 200.
+- USB Applications is hidden when `state.js` reports no USB/storage support.
+- Added a Settings action to reset TOFU HTTPS certificate pins after a router reflash.
+- Verified on RM-AC2100 with firmware serving Basic auth on `192.168.1.1`.
+
+## 1.2.6-fixes
+
+- Added a dedicated Ad Blocking screen for the padavan-4 built-in adblock component: status, pause/resume, update schedule, preset and extra sources, custom/allow/wildcard rules, DoH blocking, AP DNS interception and DNS-rebinding protection.
+- Added the missing `adblock_dns_redirect` field so AP-mode DNS interception can be enabled from the app.
+- Discovery, manual IP and login now detect HTTPS-only router web UIs and save the working `https://` address.
+- Fixed the ttyd shell URL when the saved router address includes an `https://` scheme.
+
 ## 1.2.5-fixes
 
 - Uptime is now always shown in the dashboard internet card. In AP mode Padavan leaves `wan0_uptime` empty, so the card falls back to the router system uptime.
@@ -64,11 +82,11 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 ## Install
 
 - Android 8.0 or newer.
-- The included APK is signed with the project release key. Upgrading from 1.2.4 is fine. Because the 1.2.3 and older APKs were debug-signed, Android will refuse to install 1.2.5 over them; uninstall the old app first. That clears saved settings and credentials.
+- The included APK is signed with the project release key. Upgrading from 1.2.5 or 1.2.4 is fine. Because the 1.2.3 and older APKs were debug-signed, Android will refuse to install 1.2.6 over them; uninstall the old app first. That clears saved settings and credentials.
 - Connect the phone to the router's main Wi-Fi.
 - If auto-scan misses the router, use **Set IP Manually** with `192.168.31.10`.
 
 ## APK
 
-- `dist/Padavan_Control-1.2.5-fixes.apk`
-- SHA256: `76e0b6cfb02c9cb9941524cc160bb896ac27a1bf756728d938157ba35a9f3dd1`
+- `dist/Padavan_Control-1.2.6-fixes.apk`
+- SHA256: `a33788ebc12bddab4d48f752c3be743051fde5c446351e3edd5f7604fd389ae9`

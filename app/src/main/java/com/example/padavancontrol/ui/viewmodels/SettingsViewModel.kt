@@ -17,7 +17,6 @@ data class SettingsUiState(
     val routerName: String = "",
     val hardwareModel: String = "",
     val rememberMe: Boolean = false,
-    val useBiometric: Boolean = false,
     val monitoringEnabled: Boolean = false,
     val monitorIntervalMinutes: Int = 15,
     val notifyWanDisconnect: Boolean = true,
@@ -42,8 +41,7 @@ class SettingsViewModel(
                 routerIp = credentialStore.getRouterIp(),
                 routerName = credentialStore.getRouterName(),
                 hardwareModel = credentialStore.getHardwareModel(),
-                rememberMe = credentialStore.isRememberCredentials(),
-                useBiometric = credentialStore.isUseBiometric()
+                rememberMe = credentialStore.isRememberCredentials()
             )
         }
 
@@ -75,8 +73,7 @@ class SettingsViewModel(
                 routerIp = credentialStore.getRouterIp(),
                 routerName = credentialStore.getRouterName(),
                 hardwareModel = credentialStore.getHardwareModel(),
-                rememberMe = credentialStore.isRememberCredentials(),
-                useBiometric = credentialStore.isUseBiometric()
+                rememberMe = credentialStore.isRememberCredentials()
             )
         }
     }
@@ -99,18 +96,7 @@ class SettingsViewModel(
             credentialStore.getRouterIp(),
             credentialStore.getPassword(),
             value,
-            _uiState.value.useBiometric
-        )
-    }
-
-    fun updateUseBiometric(value: Boolean) {
-        _uiState.update { it.copy(useBiometric = value) }
-        credentialStore.saveCredentials(
-            credentialStore.getUsername(),
-            credentialStore.getRouterIp(),
-            credentialStore.getPassword(),
-            _uiState.value.rememberMe,
-            value
+            credentialStore.isUseBiometric()
         )
     }
 
@@ -148,6 +134,15 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsDataStore.setHighTempThreshold(value)
         }
+    }
+
+    /**
+     * Clears TOFU certificate pins. This is the recovery path when a router
+     * was reflashed or its HTTPS certificate was regenerated. The next HTTPS
+     * connection will trust and pin the new certificate.
+     */
+    fun resetCertificateTrust() {
+        credentialStore.clearCertificatePins()
     }
 
     override fun onCleared() {

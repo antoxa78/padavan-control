@@ -16,6 +16,9 @@ interface PadavanApiService {
     @GET("index.asp")
     suspend fun checkLogin(): Response<String>
 
+    @GET("state.js")
+    suspend fun getStateScript(): Response<String>
+
     @GET("system_status_data.asp")
     suspend fun getSystemStatusData(): Response<String>
 
@@ -79,6 +82,10 @@ interface PadavanApiService {
         @Field("wl_radio_x") wlRadioX: String? = null
     ): Response<String>
 
+    @FormUrlEncoded
+    @POST("wol_action.asp")
+    suspend fun sendWolPacket(@Field("dstmac") mac: String): Response<String>
+
     @GET("{page}")
     suspend fun getPageContent(
         @retrofit2.http.Path("page") page: String,
@@ -90,11 +97,36 @@ interface PadavanApiService {
     suspend fun applySettings(@retrofit2.http.FieldMap fields: Map<String, String>): Response<String>
 
     @FormUrlEncoded
-    @POST("{path}")
-    suspend fun postGeneric(
-        @retrofit2.http.Path("path") path: String,
-        @retrofit2.http.FieldMap fields: Map<String, String>
-    ): Response<String>
+    @POST("aidisk/getsharearray.asp")
+    suspend fun getShareArray(@retrofit2.http.FieldMap fields: Map<String, String>): Response<String>
+
+    @FormUrlEncoded
+    @POST("aidisk/create_account.asp")
+    suspend fun createUsbAccount(@retrofit2.http.FieldMap fields: Map<String, String>): Response<String>
+
+    @FormUrlEncoded
+    @POST("aidisk/delete_account.asp")
+    suspend fun deleteUsbAccount(@retrofit2.http.FieldMap fields: Map<String, String>): Response<String>
+
+    @FormUrlEncoded
+    @POST("aidisk/modify_account.asp")
+    suspend fun modifyUsbAccount(@retrofit2.http.FieldMap fields: Map<String, String>): Response<String>
+
+    @FormUrlEncoded
+    @POST("aidisk/create_sharedfolder.asp")
+    suspend fun createUsbFolder(@retrofit2.http.FieldMap fields: Map<String, String>): Response<String>
+
+    @FormUrlEncoded
+    @POST("aidisk/delete_sharedfolder.asp")
+    suspend fun deleteUsbFolder(@retrofit2.http.FieldMap fields: Map<String, String>): Response<String>
+
+    @FormUrlEncoded
+    @POST("aidisk/modify_sharedfolder.asp")
+    suspend fun modifyUsbFolder(@retrofit2.http.FieldMap fields: Map<String, String>): Response<String>
+
+    @FormUrlEncoded
+    @POST("aidisk/set_account_permission.asp")
+    suspend fun setUsbPermission(@retrofit2.http.FieldMap fields: Map<String, String>): Response<String>
 
     @GET("Settings_{model}.CFG")
     suspend fun downloadSettings(@Path("model") model: String): Response<ResponseBody>

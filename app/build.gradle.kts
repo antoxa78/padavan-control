@@ -1,8 +1,45 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
+}
+
+// Release signing is intentionally not committed. Provide the four values via
+// ~/.gradle/gradle.properties, a git-ignored keystore.properties, or environment
+// variables. Without them the release build is unsigned, which is safer than
+// shipping a known password.
+val keystoreProperties = Properties().apply {
+    val propertiesFile = rootProject.file("keystore.properties")
+    if (propertiesFile.exists()) {
+        propertiesFile.inputStream().use { load(it) }
+    }
+}
+
+fun signingValue(name: String): String? =
+    (project.findProperty(name) as String?)
+        ?.takeIf { it.isNotBlank() }
+        ?: keystoreProperties.getProperty(name)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingValue("PADAVAN_RELEASE_STORE_FILE")
+val releaseStorePassword = signingValue("PADAVAN_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = signingValue("PADAVAN_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = signingValue("PADAVAN_RELEASE_KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile != null &&
+    releaseStorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null &&
+    file(releaseStoreFile).exists()
+
+if (!hasReleaseSigning) {
+    logger.warn(
+        "Release signing is not configured; assembleRelease will produce an unsigned APK. " +
+            "Set PADAVAN_RELEASE_STORE_FILE, PADAVAN_RELEASE_STORE_PASSWORD, " +
+            "PADAVAN_RELEASE_KEY_ALIAS and PADAVAN_RELEASE_KEY_PASSWORD."
+    )
 }
 
 android {
@@ -13,23 +50,29 @@ android {
         applicationId = "com.example.padavancontrol"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.2.5-fixes"
+        versionCode = 9
+        versionName = "1.2.6-fixes"
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = file("release-key.jks")
-            storePassword = "android"
-            keyAlias = "release"
-            keyPassword = "android"
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

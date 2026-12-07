@@ -28,8 +28,14 @@ fun TtydWebShellScreen(
     repository: PadavanRepository,
     modifier: Modifier = Modifier
 ) {
-    val routerIp = repository.getRouterIp()
-    val ttydUrl = "http://$routerIp:7681"
+    val routerAddress = repository.getRouterIp()
+    val routerHost = runCatching {
+        val withScheme = if (routerAddress.contains("://")) routerAddress else "http://$routerAddress"
+        java.net.URI(withScheme).host ?: routerAddress
+    }.getOrElse {
+        routerAddress.removePrefix("http://").removePrefix("https://").substringBefore('/')
+    }
+    val ttydUrl = "http://$routerHost:7681"
 
     Scaffold(
         topBar = {

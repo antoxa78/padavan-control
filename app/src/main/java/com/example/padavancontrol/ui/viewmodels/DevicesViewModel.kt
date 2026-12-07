@@ -6,13 +6,15 @@ import com.example.padavancontrol.data.PadavanRepository
 import com.example.padavancontrol.data.models.LanClient
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-import kotlinx.coroutines.isActive
 
 data class DevicesUiState(
     val clients: List<LanClient> = emptyList(),
@@ -27,6 +29,9 @@ class DevicesViewModel(
 
     private val _uiState = MutableStateFlow(DevicesUiState())
     val uiState: StateFlow<DevicesUiState> = _uiState.asStateFlow()
+
+    private val _toastMessage = MutableSharedFlow<String>()
+    val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
 
     private var pollingJob: Job? = null
     private var isPollingActive = false
@@ -78,6 +83,14 @@ class DevicesViewModel(
                 // Poll immediately after a short delay to get the new state
                 delay(2000)
                 startPolling()
+            } else {
+                _toastMessage.emit(
+                    if (client.blockIndex != -1) {
+                        "Failed to unblock the device. The router rejected the change."
+                    } else {
+                        "Failed to block the device. The router rejected the change."
+                    }
+                )
             }
         }
     }

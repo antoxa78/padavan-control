@@ -7,6 +7,7 @@ import com.example.padavancontrol.data.models.WanStatus
 import com.example.padavancontrol.data.models.WirelessConfig
 import com.example.padavancontrol.data.models.FirewallConfig
 import com.example.padavancontrol.data.models.UsbShareConfig
+import com.example.padavancontrol.data.models.UsbCapabilities
 import com.example.padavancontrol.data.models.FolderPermission
 import com.example.padavancontrol.data.models.ShareNode
 import com.example.padavancontrol.data.models.ServiceFilterRule
@@ -14,9 +15,12 @@ import com.example.padavancontrol.data.models.MacFilterRule
 import com.example.padavancontrol.data.models.AdminConfig
 import com.example.padavancontrol.data.models.ScriptConfig
 import com.example.padavancontrol.data.models.VpnConfig
+import com.example.padavancontrol.data.models.AdblockConfig
+import com.example.padavancontrol.data.models.AdblockPage
 import com.example.padavancontrol.network.PadavanApiService
 import com.example.padavancontrol.network.PadavanResponseParser
 import com.example.padavancontrol.network.RetrofitClient
+import com.example.padavancontrol.network.toPadavanMac
 import okhttp3.ResponseBody
 import okhttp3.MultipartBody
 import kotlinx.coroutines.CoroutineScope
@@ -69,10 +73,13 @@ interface PadavanRepository {
     suspend fun addPortForwardRule(rule: com.example.padavancontrol.data.models.PortForwardRule): Boolean
     suspend fun deletePortForwardRule(index: Int): Boolean
     suspend fun sendWolPacket(mac: String): Boolean
+    fun getAdblockPage(): Flow<Result<AdblockPage>>
+    suspend fun applyAdblock(config: AdblockConfig, actionScript: String, pauseMinutes: Int? = null): Boolean
     fun getFirewallConfig(page: String): Flow<Result<FirewallConfig>>
     suspend fun saveFirewallConfig(page: String, config: FirewallConfig): Boolean
     fun getUsbShareConfig(page: String): Flow<Result<UsbShareConfig>>
     suspend fun saveUsbShareConfig(page: String, config: UsbShareConfig): Boolean
+    suspend fun getUsbCapabilities(): UsbCapabilities?
     fun getShareTree(layerOrder: String): Flow<Result<List<ShareNode>>>
     suspend fun createUsbAccount(account: String, pass: String): Boolean
     suspend fun deleteUsbAccount(account: String): Boolean
@@ -117,6 +124,7 @@ class DefaultPadavanRepository(
     private var cachedWan = com.example.padavancontrol.data.models.WanConfig()
     private var cachedFirewall = FirewallConfig()
     private var cachedUsbShare = UsbShareConfig()
+    private var cachedUsbCapabilities: UsbCapabilities? = null
     private var cachedAdmin = AdminConfig()
     private var cachedScript = ScriptConfig()
     private var cachedVpn = VpnConfig()
@@ -146,6 +154,7 @@ class DefaultPadavanRepository(
         cachedWan = com.example.padavancontrol.data.models.WanConfig()
         cachedFirewall = FirewallConfig()
         cachedUsbShare = UsbShareConfig()
+        cachedUsbCapabilities = null
         cachedAdmin = AdminConfig()
         cachedScript = ScriptConfig()
         cachedVpn = VpnConfig()
@@ -170,53 +179,81 @@ class DefaultPadavanRepository(
         RetrofitClient.initialize(
             ipAddress = credentialStore.getRouterIp(),
             usernameProvider = { credentialStore.getUsername() },
-            passwordProvider = { credentialStore.getPassword() }
+            passwordProvider = { credentialStore.getPassword() },
+            certificatePinStore = credentialStore
         )
         return RetrofitClient.getApiService()
     }
 
     override suspend fun checkLogin(ip: String, user: String, pass: String, remember: Boolean): Boolean {
-        try {
-            RetrofitClient.initialize(
-                ipAddress = ip,
-                usernameProvider = { user },
-                passwordProvider = { pass }
+        return try {
+            performLogin(ip, user, pass, remember)
+        } catch (e: IllegalStateException) {
+            throw e // Re-throw to be caught by ViewModel
+        } catch (e: java.io.IOException) {
+            // A saved bare address may point at a router whose web UI is
+            // HTTPS-only. Retry once over TLS; a successful login persists the
+            // resolved address, so later calls use it directly.
+            val httpsAddress = httpsVariantOf(ip) ?: throw e
+            performLogin(httpsAddress, user, pass, remember)
+        }
+    }
+
+    private suspend fun performLogin(ip: String, user: String, pass: String, remember: Boolean): Boolean {
+        RetrofitClient.initialize(
+            ipAddress = ip,
+            usernameProvider = { user },
+            passwordProvider = { pass },
+            certificatePinStore = credentialStore
+        )
+        val response = RetrofitClient.getApiService().checkLogin()
+        if (response.isSuccessful) {
+            val bodyStr = response.body() ?: ""
+            if (PadavanResponseParser.isAnotherSessionPage(bodyStr) ||
+                bodyStr.contains("You cannot Login unless logout another user first", ignoreCase = true)
+            ) {
+                throw IllegalStateException("Another device is currently logged in. Please log out from the other device first.")
+            }
+            if (!PadavanResponseParser.isPadavanAdminPage(bodyStr)) {
+                // A captive portal, proxy, or expired-session placeholder can
+                // answer 200 without being the router UI. Do not persist its
+                // address or credentials.
+                return false
+            }
+
+            // Parse and save hardware model product_id
+            val hardwareModel = PadavanResponseParser.parseHardwareModel(bodyStr) ?: "UNKNOWN"
+            credentialStore.saveHardwareModel(hardwareModel)
+
+            // Save the router's display name (model from index.asp, or
+            // the configured computer name when the page exposes it).
+            PadavanResponseParser.parseRouterName(bodyStr)?.let { routerName ->
+                credentialStore.saveRouterName(routerName)
+            }
+
+            credentialStore.saveCredentials(
+                user,
+                ip,
+                pass,
+                remember,
+                credentialStore.isUseBiometric()
             )
-            val service = RetrofitClient.getApiService()
-            val response = service.checkLogin()
-            if (response.isSuccessful) {
-                val bodyStr = response.body() ?: ""
-                if (bodyStr.contains("You cannot Login unless logout another user first", ignoreCase = true)) {
-                    throw IllegalStateException("Another device is currently logged in. Please log out from the other device first.")
-                }
-                
-                // Parse and save hardware model product_id
-                val hardwareModel = PadavanResponseParser.parseHardwareModel(bodyStr) ?: "UNKNOWN"
-                credentialStore.saveHardwareModel(hardwareModel)
-
-                // Save the router's display name (model from index.asp, or
-                // the configured computer name when the page exposes it).
-                PadavanResponseParser.parseRouterName(bodyStr)?.let { routerName ->
-                    credentialStore.saveRouterName(routerName)
-                }
-
-                credentialStore.saveCredentials(
-                    user,
-                    ip,
-                    pass,
-                    remember,
-                    credentialStore.isUseBiometric()
-                )
-                clearAllCaches()
-                return true
-            }
-        } catch (e: Exception) {
-            if (e is IllegalStateException) {
-                throw e // Re-throw to be caught by ViewModel
-            }
-            throw e // Re-throw to show detailed network error to the user
+            clearAllCaches()
+            return true
         }
         return false
+    }
+
+    /** Turns a bare IP/hostname into its HTTPS form, if one was supplied. */
+    private fun httpsVariantOf(ip: String): String? {
+        val trimmed = ip.trim()
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            return null
+        }
+        val authority = trimmed.trimEnd('/').substringBefore('/')
+        return if (authority.isBlank()) null else "https://$authority"
     }
 
     override suspend fun refreshRouterIdentity(): Boolean {
@@ -224,6 +261,7 @@ class DefaultPadavanRepository(
             val response = getService().checkLogin()
             if (response.isSuccessful) {
                 val bodyStr = response.body() ?: return false
+                if (!PadavanResponseParser.isPadavanAdminPage(bodyStr)) return false
                 PadavanResponseParser.parseHardwareModel(bodyStr)?.let { model ->
                     credentialStore.saveHardwareModel(model)
                 }
@@ -432,8 +470,7 @@ class DefaultPadavanRepository(
                 "sid_list" to "WLANConfig11b;",
                 "rt_radio_x" to radioVal
             )
-            val response = getService().applySettings(fields)
-            response.isSuccessful
+            applySettingsAndVerify(fields)
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -450,8 +487,7 @@ class DefaultPadavanRepository(
                 "sid_list" to "WLANConfig11a;",
                 "wl_radio_x" to radioVal
             )
-            val response = getService().applySettings(fields)
-            response.isSuccessful
+            applySettingsAndVerify(fields)
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -528,8 +564,11 @@ class DefaultPadavanRepository(
             // CommitFlash is handled by apply.cgi. Posting a raw SystemCmd
             // only queues /tmp/syscmd.sh; it isn't executed until the
             // console page is fetched, so the old implementation silently
-            // did nothing.
-            getService().commitFlash(nvramAction = nvramAction).isSuccessful
+            // did nothing. The result is reported in the JSON body, not by
+            // the HTTP status.
+            val response = getService().commitFlash(nvramAction = nvramAction)
+            response.isSuccessful &&
+                PadavanFormResponses.isCommitFlashSuccessful(response.body().orEmpty())
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -578,7 +617,12 @@ class DefaultPadavanRepository(
 
     override suspend fun uploadSettingsBackup(file: MultipartBody.Part): Boolean {
         return try {
-            getService().uploadSettingsBackup(file).isSuccessful
+            val response = getService().uploadSettingsBackup(file)
+            response.isSuccessful &&
+                PadavanFormResponses.isUploadAccepted(
+                    response.body().orEmpty(),
+                    "showResetBar()"
+                )
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -587,7 +631,12 @@ class DefaultPadavanRepository(
 
     override suspend fun uploadStorageBackup(file: MultipartBody.Part): Boolean {
         return try {
-            getService().uploadStorageBackup(file).isSuccessful
+            val response = getService().uploadStorageBackup(file)
+            response.isSuccessful &&
+                PadavanFormResponses.isUploadAccepted(
+                    response.body().orEmpty(),
+                    "showLoadingOne()"
+                )
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -596,7 +645,12 @@ class DefaultPadavanRepository(
 
     override suspend fun uploadFirmwareUpgrade(file: MultipartBody.Part): Boolean {
         return try {
-            getService().uploadFirmwareUpgrade(file).isSuccessful
+            val response = getService().uploadFirmwareUpgrade(file)
+            response.isSuccessful &&
+                PadavanFormResponses.isUploadAccepted(
+                    response.body().orEmpty(),
+                    "showUpgradeBar()"
+                )
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -604,24 +658,13 @@ class DefaultPadavanRepository(
     }
 
     override suspend fun blockClient(macAddress: String): Boolean {
-        val fields = mapOf(
-            "current_page" to "/device-map/clients.asp",
-            "next_page" to "/device-map/clients.asp",
-            "modified" to "0",
-            "action_mode" to " Add ",
-            "action_wait" to "5",
-            "action_script" to "restart_firewall",
-            "sid_list" to "FirewallConfig;General;",
-            "group_id" to "MFList",
-            // 2 = reject list (block listed MACs). 1 would switch to
-            // whitelist mode and block every other client instead.
-            "macfilter_enable_x" to "2",
-            "macfilter_list_x_0" to macAddress,
-            "macfilter_time_x_0" to "00002359",
-            "macfilter_date_x_0" to "1111111"
-        )
         return try {
-            getService().applySettings(fields).isSuccessful
+            if (!applySettingsAndVerify(buildBlockClientFields(macAddress))) {
+                return false
+            }
+            // Add/Del only edits the running group table. The stock page then
+            // submits a Restart so the firewall is rebuilt and NVRAM committed.
+            applySettingsAndVerify(buildClientMacFilterRestartFields(), requireGroupRestartCommit = true)
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -629,20 +672,11 @@ class DefaultPadavanRepository(
     }
 
     override suspend fun unblockClient(index: Int): Boolean {
-        val fields = mapOf(
-            "current_page" to "/device-map/clients.asp",
-            "next_page" to "/device-map/clients.asp",
-            "modified" to "0",
-            "action_mode" to " Del ",
-            "action_wait" to "5",
-            "action_script" to "restart_firewall",
-            "sid_list" to "FirewallConfig;General;",
-            "group_id" to "MFList",
-            "macfilter_enable_x" to "2",
-            "MFList_s" to index.toString()
-        )
         return try {
-            getService().applySettings(fields).isSuccessful
+            if (!applySettingsAndVerify(buildUnblockClientFields(index))) {
+                return false
+            }
+            applySettingsAndVerify(buildClientMacFilterRestartFields(), requireGroupRestartCommit = true)
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -672,7 +706,10 @@ class DefaultPadavanRepository(
             val fields = mutableMapOf<String, String>()
 
             fields["action_mode"] = " Apply "
-            fields["action_script"] = if (is5GHz) "restart_wifi_wl" else "restart_wifi_rt"
+            // `action_script` must stay empty. Padavan restarts the radio from
+            // the event mask of the changed WLANConfig fields; there is no
+            // `/tmp/restart_wifi_*` script for the web UI to invoke.
+            fields["action_script"] = ""
             fields["current_page"] = page
             fields["next_page"] = ""
             fields["sid_list"] = sidList
@@ -763,8 +800,8 @@ class DefaultPadavanRepository(
                 fields["${prefix}TxPower"] = config.txPower.toString()
             }
 
-            val response = applyAndCommitSettings(fields)
-            if (response.isSuccessful) {
+            val success = applySettingsAndVerify(fields)
+            if (success) {
                 if (is5GHz) cachedWireless5g = config else cachedWireless2g = config
                 true
             } else {
@@ -871,8 +908,8 @@ class DefaultPadavanRepository(
                 }
             }
             
-            val response = applyAndCommitSettings(fields)
-            if (response.isSuccessful) {
+            val success = applySettingsAndVerify(fields)
+            if (success) {
                 cachedLan = config
                 true
             } else {
@@ -895,9 +932,13 @@ class DefaultPadavanRepository(
             fields["dhcp_staticmac_x_0"] = mac
             fields["dhcp_staticip_x_0"] = ip
             fields["dhcp_staticname_x_0"] = name
-            
-            val response = applyAndCommitSettings(fields)
-            response.isSuccessful
+
+            applySettingsAndVerify(fields) &&
+                restartGroup(
+                    groupId = "ManualDHCPList",
+                    currentPage = "Advanced_DHCP_Content.asp",
+                    sidList = "LANHostConfig;"
+                )
         } catch (e: Exception) {
             false
         }
@@ -913,9 +954,13 @@ class DefaultPadavanRepository(
             fields["sid_list"] = "LANHostConfig;"
             fields["ManualDHCPList"] = ""
             fields["ManualDHCPList_s"] = index.toString()
-            
-            val response = applyAndCommitSettings(fields)
-            response.isSuccessful
+
+            applySettingsAndVerify(fields) &&
+                restartGroup(
+                    groupId = "ManualDHCPList",
+                    currentPage = "Advanced_DHCP_Content.asp",
+                    sidList = "LANHostConfig;"
+                )
         } catch (e: Exception) {
             false
         }
@@ -923,20 +968,8 @@ class DefaultPadavanRepository(
 
     override suspend fun addStaticRoute(dest: String, mask: String, gw: String, metric: Int, iface: String): Boolean {
         return try {
-            val fields = mutableMapOf<String, String>()
-            fields["action_mode"] = " Add "
-            fields["current_page"] = "Advanced_GWStaticRoute_Content.asp"
-            fields["next_page"] = ""
-            fields["sid_list"] = "RouterConfig;"
-            fields["group_id"] = "GWStatic"
-            fields["sr_ipaddr_x_0"] = dest
-            fields["sr_netmask_x_0"] = mask
-            fields["sr_gateway_x_0"] = gw
-            fields["sr_metric_x_0"] = metric.toString()
-            fields["sr_if_x_0"] = iface
-            
-            val response = getService().applySettings(fields)
-            response.isSuccessful
+            applySettingsAndVerify(buildAddStaticRouteFields(dest, mask, gw, metric, iface)) &&
+                applySettingsAndVerify(buildStaticRouteRestartFields(), requireGroupRestartCommit = true)
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -945,17 +978,8 @@ class DefaultPadavanRepository(
 
     override suspend fun deleteStaticRoute(index: Int): Boolean {
         return try {
-            val fields = mutableMapOf<String, String>()
-            fields["action_mode"] = " Del "
-            fields["current_page"] = "Advanced_GWStaticRoute_Content.asp"
-            fields["next_page"] = ""
-            fields["sid_list"] = "RouterConfig;"
-            fields["group_id"] = "GWStatic"
-            fields["GWStatic"] = ""
-            fields["GWStatic_s"] = index.toString()
-            
-            val response = getService().applySettings(fields)
-            response.isSuccessful
+            applySettingsAndVerify(buildDeleteStaticRouteFields(index)) &&
+                applySettingsAndVerify(buildStaticRouteRestartFields(), requireGroupRestartCommit = true)
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -1206,8 +1230,8 @@ class DefaultPadavanRepository(
                 fields["ip6_lan_sflt"] = config.ipv6LanSflt
             }
             
-            val response = applyAndCommitSettings(fields)
-            if (response.isSuccessful) {
+            val success = applySettingsAndVerify(fields)
+            if (success) {
                 cachedWan = config
                 true
             } else {
@@ -1233,9 +1257,13 @@ class DefaultPadavanRepository(
             fields["vts_lport_x_0"] = rule.intPort
             fields["vts_proto_x_0"] = rule.protocol
             fields["vts_desc_x_0"] = rule.desc
-            
-            val response = applyAndCommitSettings(fields)
-            response.isSuccessful
+
+            applySettingsAndVerify(fields) &&
+                restartGroup(
+                    groupId = "VSList",
+                    currentPage = "Advanced_VirtualServer_Content.asp",
+                    sidList = "IPConnection;"
+                )
         } catch (e: Exception) {
             false
         }
@@ -1251,9 +1279,13 @@ class DefaultPadavanRepository(
             fields["sid_list"] = "IPConnection;"
             fields["VSList"] = ""
             fields["VSList_s"] = index.toString()
-            
-            val response = applyAndCommitSettings(fields)
-            response.isSuccessful
+
+            applySettingsAndVerify(fields) &&
+                restartGroup(
+                    groupId = "VSList",
+                    currentPage = "Advanced_VirtualServer_Content.asp",
+                    sidList = "IPConnection;"
+                )
         } catch (e: Exception) {
             false
         }
@@ -1261,9 +1293,68 @@ class DefaultPadavanRepository(
 
     override suspend fun sendWolPacket(mac: String): Boolean {
         return try {
-            val response = getService().getPageContent("wol_action.asp?dstmac=$mac")
-            response.isSuccessful
+            val normalized = toPadavanMac(mac)
+            if (normalized.length != 12 ||
+                !normalized.all { it in '0'..'9' || it in 'A'..'F' }
+            ) {
+                return false
+            }
+            val response = getService().sendWolPacket(normalized)
+            response.isSuccessful &&
+                PadavanFormResponses.isWolSuccessful(response.body().orEmpty())
         } catch (e: Exception) {
+            false
+        }
+    }
+
+    override fun getAdblockPage(): Flow<Result<AdblockPage>> = flow {
+        try {
+            val response = getService().getPageContent("Advanced_Adblock_Content.asp")
+            if (response.isSuccessful && response.body() != null) {
+                emit(Result.success(PadavanResponseParser.parseAdblockPage(response.body()!!)))
+            } else {
+                emit(Result.failure(IOException("HTTP Error: ${response.code()}")))
+            }
+        } catch (e: Exception) {
+            emit(Result.failure(e))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    override suspend fun applyAdblock(
+        config: AdblockConfig,
+        actionScript: String,
+        pauseMinutes: Int?
+    ): Boolean {
+        return try {
+            val fields = linkedMapOf(
+                "action_mode" to " Apply ",
+                "action_script" to actionScript,
+                "current_page" to "Advanced_Adblock_Content.asp",
+                "next_page" to "",
+                "next_host" to "",
+                "sid_list" to "General;",
+                "group_id" to ""
+            )
+            if (actionScript != "adblock_pause.sh" && actionScript != "adblock_resume.sh") {
+                fields["adblock_enable"] = if (config.enabled) "1" else "0"
+                fields["adblock_interval"] = config.interval
+                fields["adblock_update_hour"] = config.updateHour.toString()
+                fields["adblock_update_min"] = config.updateMinute.toString()
+                fields["adblock_presets"] = config.presetMask.toString()
+                fields["adblock_extra_sources"] = config.extraSources.joinToString("\n")
+                fields["adblock_custom"] = config.customDomains
+                fields["adblock_allow"] = config.allowedDomains
+                fields["adblock_wildcard"] = config.wildcardDomains
+                fields["adblock_doh_block"] = if (config.blockDoh) "1" else "0"
+                fields["adblock_dns_redirect"] = if (config.dnsRedirect) "1" else "0"
+                fields["adblock_rebind"] = if (config.rejectRebind) "1" else "0"
+            }
+            if (pauseMinutes != null) {
+                fields["adblock_pause_minutes"] = pauseMinutes.toString()
+            }
+            applySettingsAndVerify(fields)
+        } catch (e: Exception) {
+            e.printStackTrace()
             false
         }
     }
@@ -1350,8 +1441,8 @@ class DefaultPadavanRepository(
                 fields["filter_lw_icmp_x"] = config.filterLwIcmp
             }
 
-            val response = applyAndCommitSettings(fields)
-            if (response.isSuccessful) {
+            val success = applySettingsAndVerify(fields)
+            if (success) {
                 cachedFirewall = config
                 true
             } else {
@@ -1366,17 +1457,41 @@ class DefaultPadavanRepository(
     override fun getUsbShareConfig(page: String): Flow<Result<UsbShareConfig>> = flow {
         try {
             val response = getService().getPageContent(page)
-            if (response.isSuccessful && response.body() != null) {
-                val config = PadavanResponseParser.parseUsbShareConfig(response.body()!!, cachedUsbShare)
+            val body = response.body()
+            if (response.isSuccessful && !body.isNullOrBlank()) {
+                val config = PadavanResponseParser.parseUsbShareConfig(body, cachedUsbShare)
                 cachedUsbShare = config
                 emit(Result.success(config))
             } else {
-                emit(Result.failure(IOException("HTTP Error: ${response.code()}")))
+                val message = if (response.isSuccessful) {
+                    "USB storage is not supported by this router."
+                } else {
+                    "HTTP Error: ${response.code()}"
+                }
+                emit(Result.failure(IOException(message)))
             }
         } catch (e: Exception) {
             emit(Result.failure(e))
         }
     }.flowOn(Dispatchers.IO)
+
+    override suspend fun getUsbCapabilities(): UsbCapabilities? {
+        cachedUsbCapabilities?.let { return it }
+        return try {
+            val response = getService().getStateScript()
+            val body = response.body()
+            if (response.isSuccessful && !body.isNullOrBlank()) {
+                PadavanResponseParser.parseUsbCapabilities(body)?.also {
+                    cachedUsbCapabilities = it
+                }
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
 
     override suspend fun saveUsbShareConfig(page: String, config: UsbShareConfig): Boolean {
         return try {
@@ -1385,72 +1500,85 @@ class DefaultPadavanRepository(
             fields["current_page"] = page
             fields["next_page"] = ""
 
-            if (page.contains("samba", ignoreCase = true) || page.contains("others", ignoreCase = true)) {
-                fields["action_script"] = ""
-                fields["sid_list"] = "Storage;LANHostConfig;"
-                fields["usb3_disable"] = if (config.usb3Disable) "1" else "0"
-                fields["hdd_spindt"] = config.hddSpindown
-                fields["hdd_apmoff"] = if (config.hddApmOff) "1" else "0"
-                fields["achk_enable"] = if (config.achkEnable) "1" else "0"
-                fields["pcache_reclaim"] = config.pcacheReclaim
-                fields["optw_enable"] = config.optwEnable
-                fields["st_max_user"] = config.stMaxUser
+            val section = usbConfigSection(page)
+            if (section == UsbConfigSection.UNKNOWN) return false
 
-                fields["enable_samba"] = if (config.enableSamba) "1" else "0"
-                fields["st_samba_workgroup"] = config.sambaWorkgroup
-                fields["st_samba_mode"] = config.sambaMode
-                fields["st_samba_lmb"] = config.sambaLmb
-                fields["st_samba_fp"] = config.sambaFp
+            when (section) {
+                UsbConfigSection.SAMBA_OR_COMMON -> {
+                    fields["action_script"] = ""
+                    fields["sid_list"] = "Storage;LANHostConfig;"
+                    fields["usb3_disable"] = if (config.usb3Disable) "1" else "0"
+                    fields["hdd_spindt"] = config.hddSpindown
+                    fields["hdd_apmoff"] = if (config.hddApmOff) "1" else "0"
+                    fields["achk_enable"] = if (config.achkEnable) "1" else "0"
+                    fields["pcache_reclaim"] = config.pcacheReclaim
+                    fields["optw_enable"] = config.optwEnable
+                    fields["st_max_user"] = config.stMaxUser
 
-                // Torrent Transmission
-                fields["trmd_enable"] = if (config.trmdEnable) "1" else "0"
-                fields["trmd_pport"] = config.trmdPport
-                fields["trmd_rport"] = config.trmdRport
+                    fields["enable_samba"] = if (config.enableSamba) "1" else "0"
+                    fields["st_samba_workgroup"] = config.sambaWorkgroup
+                    fields["st_samba_mode"] = config.sambaMode
+                    fields["st_samba_lmb"] = config.sambaLmb
+                    fields["st_samba_fp"] = config.sambaFp
 
-                // Download manager Aria2
-                fields["aria_enable"] = if (config.ariaEnable) "1" else "0"
-                fields["aria_pport"] = config.ariaPport
-                fields["aria_rport"] = config.ariaRport
-            } else if (page.contains("ftp", ignoreCase = true)) {
-                fields["action_script"] = ""
-                fields["sid_list"] = "Storage;"
-                fields["enable_ftp"] = if (config.enableFtp) "1" else "0"
-                fields["st_ftp_mode"] = config.ftpMode
-                fields["st_ftp_log"] = if (config.ftpLog) "1" else "0"
-                fields["st_ftp_pmin"] = config.ftpPmin
-                fields["st_ftp_pmax"] = config.ftpPmax
-                fields["st_ftp_anmr"] = config.ftpAnmr
-            } else if (page.contains("Printer", ignoreCase = true)) {
-                fields["action_script"] = ""
-                fields["sid_list"] = "General;"
-                fields["rawd_enable"] = config.rawdEnable
-                fields["lprd_enable"] = if (config.lprdEnable) "1" else "0"
-                fields["u2ec_enable"] = if (config.u2ecEnable) "1" else "0"
-            } else if (page.contains("Modem", ignoreCase = true)) {
-                fields["action_script"] = ""
-                fields["sid_list"] = "General;Layer3Forwarding;IPConnection;"
-                fields["modem_rule"] = if (config.modemRule) "1" else "0"
-                fields["modem_type"] = config.modemType
-                fields["modem_country"] = config.modemCountry
-                fields["modem_isp"] = config.modemIsp
-                fields["modem_apn"] = config.modemApn
-                fields["modem_pin"] = config.modemPin
-                fields["modem_dialnum"] = config.modemDialnum
-                fields["modem_user"] = config.modemUser
-                fields["modem_pass"] = config.modemPass
-                fields["modem_nets"] = config.modemNets
-                fields["modem_mtu"] = config.modemMtu.toString()
-                fields["modem_dnsa"] = if (config.modemDnsAuto) "1" else "0"
-                fields["wan_dns1_x"] = config.wanDns1
-                fields["wan_dns2_x"] = config.wanDns2
-                fields["wan_dns3_x"] = config.wanDns3
-                fields["modem_node"] = config.modemNode
-                fields["modem_cmd"] = config.modemCmd
-                fields["modem_zcd"] = config.modemZcd
+                    // Torrent Transmission
+                    fields["trmd_enable"] = if (config.trmdEnable) "1" else "0"
+                    fields["trmd_pport"] = config.trmdPport
+                    fields["trmd_rport"] = config.trmdRport
+
+                    // Download manager Aria2
+                    fields["aria_enable"] = if (config.ariaEnable) "1" else "0"
+                    fields["aria_pport"] = config.ariaPport
+                    fields["aria_rport"] = config.ariaRport
+                }
+
+                UsbConfigSection.FTP -> {
+                    fields["action_script"] = ""
+                    fields["sid_list"] = "Storage;"
+                    fields["enable_ftp"] = if (config.enableFtp) "1" else "0"
+                    fields["st_ftp_mode"] = config.ftpMode
+                    fields["st_ftp_log"] = if (config.ftpLog) "1" else "0"
+                    fields["st_ftp_pmin"] = config.ftpPmin
+                    fields["st_ftp_pmax"] = config.ftpPmax
+                    fields["st_ftp_anmr"] = config.ftpAnmr
+                }
+
+                UsbConfigSection.PRINTER -> {
+                    fields["action_script"] = ""
+                    fields["sid_list"] = "General;"
+                    fields["rawd_enable"] = config.rawdEnable
+                    fields["lprd_enable"] = if (config.lprdEnable) "1" else "0"
+                    fields["u2ec_enable"] = if (config.u2ecEnable) "1" else "0"
+                }
+
+                UsbConfigSection.MODEM -> {
+                    fields["action_script"] = ""
+                    fields["sid_list"] = "General;Layer3Forwarding;IPConnection;"
+                    fields["modem_rule"] = if (config.modemRule) "1" else "0"
+                    fields["modem_type"] = config.modemType
+                    fields["modem_country"] = config.modemCountry
+                    fields["modem_isp"] = config.modemIsp
+                    fields["modem_apn"] = config.modemApn
+                    fields["modem_pin"] = config.modemPin
+                    fields["modem_dialnum"] = config.modemDialnum
+                    fields["modem_user"] = config.modemUser
+                    fields["modem_pass"] = config.modemPass
+                    fields["modem_nets"] = config.modemNets
+                    fields["modem_mtu"] = config.modemMtu.toString()
+                    fields["modem_dnsa"] = if (config.modemDnsAuto) "1" else "0"
+                    fields["wan_dns1_x"] = config.wanDns1
+                    fields["wan_dns2_x"] = config.wanDns2
+                    fields["wan_dns3_x"] = config.wanDns3
+                    fields["modem_node"] = config.modemNode
+                    fields["modem_cmd"] = config.modemCmd
+                    fields["modem_zcd"] = config.modemZcd
+                }
+
+                UsbConfigSection.UNKNOWN -> Unit // rejected above
             }
 
-            val response = applyAndCommitSettings(fields)
-            if (response.isSuccessful) {
+            val success = applySettingsAndVerify(fields)
+            if (success) {
                 cachedUsbShare = config
                 true
             } else {
@@ -1468,9 +1596,10 @@ class DefaultPadavanRepository(
                 "layer_order" to layerOrder,
                 "motion" to "gettree"
             )
-            val response = getService().postGeneric("aidisk/getsharearray.asp", fields)
-            if (response.isSuccessful && response.body() != null) {
-                val nodes = PadavanResponseParser.parseShareTreeList(response.body()!!)
+            val response = getService().getShareArray(fields)
+            val body = response.body().orEmpty()
+            if (response.isSuccessful && PadavanFormResponses.isAidiskShareTreeResponse(body)) {
+                val nodes = PadavanResponseParser.parseShareTreeList(body)
                 emit(Result.success(nodes))
             } else {
                 emit(Result.failure(IOException("HTTP Error: ${response.code()}")))
@@ -1487,7 +1616,9 @@ class DefaultPadavanRepository(
                 "password" to pass,
                 "confirm_password" to pass
             )
-            getService().postGeneric("aidisk/create_account.asp", fields).isSuccessful
+            val response = getService().createUsbAccount(fields)
+            response.isSuccessful &&
+                PadavanFormResponses.isAidiskSuccess(response.body().orEmpty(), "create_account")
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -1499,7 +1630,9 @@ class DefaultPadavanRepository(
             val fields = mapOf(
                 "account" to account
             )
-            getService().postGeneric("aidisk/delete_account.asp", fields).isSuccessful
+            val response = getService().deleteUsbAccount(fields)
+            response.isSuccessful &&
+                PadavanFormResponses.isAidiskSuccess(response.body().orEmpty(), "delete_account")
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -1514,7 +1647,9 @@ class DefaultPadavanRepository(
                 "new_password" to newPass,
                 "confirm_password" to newPass
             )
-            getService().postGeneric("aidisk/modify_account.asp", fields).isSuccessful
+            val response = getService().modifyUsbAccount(fields)
+            response.isSuccessful &&
+                PadavanFormResponses.isAidiskSuccess(response.body().orEmpty(), "modify_account")
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -1527,7 +1662,9 @@ class DefaultPadavanRepository(
                 "pool" to pool,
                 "folder" to folder
             )
-            getService().postGeneric("aidisk/create_sharedfolder.asp", fields).isSuccessful
+            val response = getService().createUsbFolder(fields)
+            response.isSuccessful &&
+                PadavanFormResponses.isAidiskSuccess(response.body().orEmpty(), "create_sharedfolder")
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -1540,7 +1677,9 @@ class DefaultPadavanRepository(
                 "pool" to pool,
                 "folder" to folder
             )
-            getService().postGeneric("aidisk/delete_sharedfolder.asp", fields).isSuccessful
+            val response = getService().deleteUsbFolder(fields)
+            response.isSuccessful &&
+                PadavanFormResponses.isAidiskSuccess(response.body().orEmpty(), "delete_sharedfolder")
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -1554,7 +1693,9 @@ class DefaultPadavanRepository(
                 "folder" to folder,
                 "new_folder" to newFolder
             )
-            getService().postGeneric("aidisk/modify_sharedfolder.asp", fields).isSuccessful
+            val response = getService().modifyUsbFolder(fields)
+            response.isSuccessful &&
+                PadavanFormResponses.isAidiskSuccess(response.body().orEmpty(), "modify_sharedfolder")
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -1576,7 +1717,9 @@ class DefaultPadavanRepository(
                 "protocol" to protocol,
                 "permission" to permission
             )
-            getService().postGeneric("aidisk/set_account_permission.asp", fields).isSuccessful
+            val response = getService().setUsbPermission(fields)
+            response.isSuccessful &&
+                PadavanFormResponses.isAidiskSuccess(response.body().orEmpty(), "set_account_permission")
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -1587,7 +1730,6 @@ class DefaultPadavanRepository(
         return try {
             val fields = mutableMapOf<String, String>()
             fields["action_mode"] = " Add "
-            fields["action_script"] = "restart_firewall"
             fields["group_id"] = "LWFilterList"
             fields["current_page"] = "Advanced_Firewall_Content.asp"
             fields["next_page"] = ""
@@ -1599,7 +1741,12 @@ class DefaultPadavanRepository(
             fields["filter_lw_proto_x_0"] = rule.proto
             fields["filter_lw_protono_x_0"] = rule.protoNo
 
-            applyAndCommitSettings(fields).isSuccessful
+            applySettingsAndVerify(fields) &&
+                restartGroup(
+                    groupId = "LWFilterList",
+                    currentPage = "Advanced_Firewall_Content.asp",
+                    sidList = "FirewallConfig;"
+                )
         } catch (e: Exception) {
             false
         }
@@ -1609,7 +1756,6 @@ class DefaultPadavanRepository(
         return try {
             val fields = mutableMapOf<String, String>()
             fields["action_mode"] = " Del "
-            fields["action_script"] = "restart_firewall"
             fields["group_id"] = "LWFilterList"
             fields["current_page"] = "Advanced_Firewall_Content.asp"
             fields["next_page"] = ""
@@ -1617,7 +1763,12 @@ class DefaultPadavanRepository(
             fields["LWFilterList"] = ""
             fields["LWFilterList_s"] = index.toString()
 
-            applyAndCommitSettings(fields).isSuccessful
+            applySettingsAndVerify(fields) &&
+                restartGroup(
+                    groupId = "LWFilterList",
+                    currentPage = "Advanced_Firewall_Content.asp",
+                    sidList = "FirewallConfig;"
+                )
         } catch (e: Exception) {
             false
         }
@@ -1627,14 +1778,18 @@ class DefaultPadavanRepository(
         return try {
             val fields = mutableMapOf<String, String>()
             fields["action_mode"] = " Add "
-            fields["action_script"] = "restart_firewall"
             fields["group_id"] = "UrlList"
             fields["current_page"] = "Advanced_URLFilter_Content.asp"
             fields["next_page"] = ""
             fields["sid_list"] = "FirewallConfig;"
             fields["url_keyword_x_0"] = keyword
 
-            applyAndCommitSettings(fields).isSuccessful
+            applySettingsAndVerify(fields) &&
+                restartGroup(
+                    groupId = "UrlList",
+                    currentPage = "Advanced_URLFilter_Content.asp",
+                    sidList = "FirewallConfig;"
+                )
         } catch (e: Exception) {
             false
         }
@@ -1644,7 +1799,6 @@ class DefaultPadavanRepository(
         return try {
             val fields = mutableMapOf<String, String>()
             fields["action_mode"] = " Del "
-            fields["action_script"] = "restart_firewall"
             fields["group_id"] = "UrlList"
             fields["current_page"] = "Advanced_URLFilter_Content.asp"
             fields["next_page"] = ""
@@ -1652,7 +1806,12 @@ class DefaultPadavanRepository(
             fields["UrlList"] = ""
             fields["UrlList_s"] = index.toString()
 
-            applyAndCommitSettings(fields).isSuccessful
+            applySettingsAndVerify(fields) &&
+                restartGroup(
+                    groupId = "UrlList",
+                    currentPage = "Advanced_URLFilter_Content.asp",
+                    sidList = "FirewallConfig;"
+                )
         } catch (e: Exception) {
             false
         }
@@ -1662,16 +1821,16 @@ class DefaultPadavanRepository(
         return try {
             val fields = mutableMapOf<String, String>()
             fields["action_mode"] = " Add "
-            fields["action_script"] = "restart_firewall"
             fields["group_id"] = "MFList"
             fields["current_page"] = "Advanced_MACFilter_Content.asp"
             fields["next_page"] = ""
             fields["sid_list"] = "FirewallConfig;"
-            fields["macfilter_list_x_0"] = rule.mac
+            fields["macfilter_list_x_0"] = toPadavanMac(rule.mac)
             fields["macfilter_time_x_0"] = rule.time
             fields["macfilter_date_x_0"] = rule.date
 
-            applyAndCommitSettings(fields).isSuccessful
+            applySettingsAndVerify(fields) &&
+                applySettingsAndVerify(buildAdvancedMacFilterRestartFields(), requireGroupRestartCommit = true)
         } catch (e: Exception) {
             false
         }
@@ -1681,7 +1840,6 @@ class DefaultPadavanRepository(
         return try {
             val fields = mutableMapOf<String, String>()
             fields["action_mode"] = " Del "
-            fields["action_script"] = "restart_firewall"
             fields["group_id"] = "MFList"
             fields["current_page"] = "Advanced_MACFilter_Content.asp"
             fields["next_page"] = ""
@@ -1689,7 +1847,8 @@ class DefaultPadavanRepository(
             fields["MFList"] = ""
             fields["MFList_s"] = index.toString()
 
-            applyAndCommitSettings(fields).isSuccessful
+            applySettingsAndVerify(fields) &&
+                applySettingsAndVerify(buildAdvancedMacFilterRestartFields(), requireGroupRestartCommit = true)
         } catch (e: Exception) {
             false
         }
@@ -1787,8 +1946,8 @@ class DefaultPadavanRepository(
                 fields["mtd_rwfs_mount"] = config.mtdRwfsMount
             }
 
-            val response = applyAndCommitSettings(fields)
-            if (response.isSuccessful) {
+            val success = applySettingsAndVerify(fields)
+            if (success) {
                 cachedAdmin = config
                 
                 // Update CredentialStore if username or password was changed
@@ -1808,7 +1967,8 @@ class DefaultPadavanRepository(
                     RetrofitClient.forceReinitialize(
                         credentialStore.getRouterIp(),
                         { newUser },
-                        { newPass }
+                        { newPass },
+                        certificatePinStore = credentialStore
                     )
                 }
                 
@@ -1870,8 +2030,8 @@ class DefaultPadavanRepository(
                 fields["di_lost_action"] = config.pingAction
             }
 
-            val response = applyAndCommitSettings(fields)
-            if (response.isSuccessful) {
+            val success = applySettingsAndVerify(fields)
+            if (success) {
                 cachedScript = config
                 true
             } else {
@@ -1941,8 +2101,9 @@ class DefaultPadavanRepository(
         }
 
         // Delete from the highest index so the remaining indices stay valid.
+        var groupMutated = false
         for (index in currentRules.indices.reversed()) {
-            val response = service.applySettings(
+            val deleted = applySettingsAndVerify(
                 mapOf(
                     "action_mode" to " Del ",
                     "current_page" to page,
@@ -1952,11 +2113,12 @@ class DefaultPadavanRepository(
                     "${groupId}_s" to index.toString()
                 )
             )
-            if (!response.isSuccessful) return false
+            if (!deleted) return false
+            groupMutated = true
         }
 
         for (rule in config.macFilterRules) {
-            val response = service.applySettings(
+            val added = applySettingsAndVerify(
                 mapOf(
                     "action_mode" to " Add ",
                     "current_page" to page,
@@ -1967,39 +2129,83 @@ class DefaultPadavanRepository(
                     "${prefix}macdesc_x_0" to rule.desc
                 )
             )
-            if (!response.isSuccessful) return false
+            if (!added) return false
+            groupMutated = true
         }
 
         val fields = mapOf(
             "action_mode" to " Restart ",
-            "action_script" to if (is5GHz) "restart_wifi_wl" else "restart_wifi_rt",
+            "action_script" to "",
             "current_page" to page,
             "next_page" to "",
             "sid_list" to sid,
             "group_id" to groupId,
             "${prefix}macmode" to config.macFilterMode
         )
-        val response = applyAndCommitSettings(fields)
-        if (response.isSuccessful) {
+        // With no rule changes there is no group marker to consume; the
+        // Restart is then just an ordinary Apply for the macmode field.
+        if (applySettingsAndVerify(fields, requireGroupRestartCommit = groupMutated)) {
             if (is5GHz) cachedWireless5g = config else cachedWireless2g = config
             return true
         }
         return false
     }
 
-    private suspend fun applyAndCommitSettings(fields: Map<String, String>): retrofit2.Response<String> {
-        val response = getService().applySettings(fields)
-        if (response.isSuccessful) {
-            try {
-                commitFlash()
-            } catch (e: Exception) {
-                // Ignore exceptions here, as some apply actions (like restart_httpd) 
-                // can cause the router to drop the connection during commitFlash.
-                e.printStackTrace()
+    /**
+     * Posts a stock `start_apply.htm` form and validates the generated
+     * JavaScript call in the response. Padavan answers HTTP 200 even when the
+     * request was rejected, so the status code alone is not enough.
+     *
+     * Add/Del must return `done_validating(...)`; a Restart that follows a
+     * group change must return `done_committing()`, which proves that the
+     * pending group marker was consumed and NVRAM was committed.
+     */
+    private suspend fun applySettingsAndVerify(
+        fields: Map<String, String>,
+        requireGroupRestartCommit: Boolean = false
+    ): Boolean {
+        return try {
+            val response = getService().applySettings(fields)
+            if (!response.isSuccessful) return false
+
+            val body = response.body().orEmpty()
+            val actionMode = fields["action_mode"].orEmpty()
+
+            when {
+                actionMode == " Add " || actionMode == " Del " ->
+                    PadavanFormResponses.isGroupMutationResponse(body)
+
+                requireGroupRestartCommit ->
+                    PadavanFormResponses.isGroupRestartCommitted(body)
+
+                else ->
+                    PadavanFormResponses.isApplyResponseSuccessful(body)
             }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
         }
-        return response
     }
+
+    /**
+     * Activates a group table mutation. A stock ` Restart ` request is what
+     * makes Padavan restart the owning service and commit NVRAM.
+     */
+    private suspend fun restartGroup(
+        groupId: String,
+        currentPage: String,
+        sidList: String
+    ): Boolean = applySettingsAndVerify(
+        mapOf(
+            "action_mode" to " Restart ",
+            "action_script" to "",
+            "current_page" to currentPage,
+            "next_page" to "",
+            "sid_list" to sidList,
+            "group_id" to groupId
+        ),
+        requireGroupRestartCommit = true
+    )
 
     override fun getHardwareInfo(): Flow<Result<com.example.padavancontrol.data.models.HardwareInfoData>> = flow {
         try {
@@ -2052,7 +2258,9 @@ class DefaultPadavanRepository(
         return try {
             val fields = mutableMapOf<String, String>()
             fields["action_mode"] = " Apply "
-            fields["action_script"] = "restart_vpncli"
+            // Empty, matching vpncli.asp. The vpnc_* event masks restart the
+            // VPN client; there is no `restart_vpncli` action script.
+            fields["action_script"] = ""
             fields["current_page"] = "vpncli.asp"
             fields["next_page"] = ""
             fields["sid_list"] = "LANHostConfig;"
@@ -2091,8 +2299,8 @@ class DefaultPadavanRepository(
             
             fields["scripts.vpnc_server_script.sh"] = config.postScript
             
-            val response = applyAndCommitSettings(fields)
-            if (response.isSuccessful) {
+            val success = applySettingsAndVerify(fields)
+            if (success) {
                 cachedVpn = config
                 true
             } else {

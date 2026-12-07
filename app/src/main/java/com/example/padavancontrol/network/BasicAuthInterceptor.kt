@@ -1,13 +1,14 @@
 package com.example.padavancontrol.network
 
 import okhttp3.Credentials
+import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Response
 
 class BasicAuthInterceptor(
     private val usernameProvider: () -> String,
     private val passwordProvider: () -> String,
-    private val targetHostProvider: () -> String
+    private val targetOriginProvider: () -> HttpUrl?
 ) : Interceptor {
 
     @Volatile
@@ -25,7 +26,11 @@ class BasicAuthInterceptor(
             return cached
         }
 
-        val credential = Credentials.basic(username, password, java.nio.charset.StandardCharsets.UTF_8)
+        val credential = Credentials.basic(
+            username,
+            password,
+            java.nio.charset.StandardCharsets.UTF_8
+        )
         cachedUsername = username
         cachedPassword = password
         cachedCredential = credential
@@ -34,8 +39,7 @@ class BasicAuthInterceptor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val originalRequest = chain.request()
-        val targetHost = targetHostProvider()
-        val requestHost = originalRequest.url.host
+        val targetOrigin = targetOriginProvider()
 
         val username = usernameProvider()
         val password = passwordProvider()
@@ -44,20 +48,29 @@ class BasicAuthInterceptor(
             return chain.proceed(originalRequest)
         }
 
-        // Only add authorization header if requestHost matches targetHost
-        if (targetHost.isNotEmpty() && requestHost.equals(targetHost, ignoreCase = true)) {
-            val credential = credentialHeader(username, password)
-            val authenticatedRequest = originalRequest.newBuilder()
-                .header("Authorization", credential)
-                .build()
-            
-            val response = chain.proceed(authenticatedRequest)
-            if (response.code == 401) {
-                RetrofitClient.notifyUnauthorized()
-            }
-            return response
+        // Only attach Basic credentials to the configured router origin.
+        if (targetOrigin == null || !originalRequest.url.isSameOriginAs(targetOrigin)) {
+            return chain.proceed(originalRequest)
         }
 
-        return chain.proceed(originalRequest)
+        val credential = credentialHeader(username, password)
+        val authenticatedRequest = originalRequest.withRouterHeaders(credential, targetOrigin)
+
+        // A terminal 401 is reported by BasicAuthenticator when it can no
+        // longer retry. Reporting here as well produces duplicate logout
+        // events during a failed login.
+        return chain.proceed(authenticatedRequest)
     }
 }
+
+/**
+ * Recent Padavan builds reject state-changing POSTs without a same-origin
+ * Referer/Origin ("Cross-origin request rejected"). Native clients do not
+ * send either automatically, unlike browser form submissions.
+ */
+internal fun okhttp3.Request.withRouterHeaders(credential: String, targetOrigin: HttpUrl): okhttp3.Request =
+    newBuilder()
+        .header("Authorization", credential)
+        .header("Referer", targetOrigin.toString())
+        .header("Origin", targetOrigin.toString())
+        .build()

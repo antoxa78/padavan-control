@@ -136,6 +136,8 @@ private fun getLabelForKey(key: NavKey): String {
         is FirewallUrlFilter -> "URL Filter"
         is FirewallMacFilter -> "MAC Filter"
         is FirewallServicesFilter -> "Services Filter"
+        is FirewallDnsIpsetFilter -> "Ad Blocking"
+        is AdblockSettings -> "Ad Blocking"
 
         // USB
         is UsbCommon -> "USB Settings"
