@@ -195,8 +195,10 @@ fun AdvancedFirewallScreen(
             Toast.makeText(context, "Domain name cannot be empty.", Toast.LENGTH_SHORT).show()
             return
         }
-        if (domain.contains("://") || domain.contains("/") || domain.contains(":")) {
-            Toast.makeText(context, "Invalid domain format. Do not include http://, paths, or ports.", Toast.LENGTH_SHORT).show()
+        if (domain.contains("://") || domain.contains("/") || domain.contains(":") ||
+            !isValidDnsDomain(domain)
+        ) {
+            Toast.makeText(context, "Invalid domain format. Do not include http://, paths, ports, or special characters.", Toast.LENGTH_SHORT).show()
             return
         }
         viewModel.addDomainBlock(domain, pagePath)
@@ -1556,6 +1558,17 @@ fun AdvancedFirewallScreen(
 }
 
 // Helpers
+fun isValidDnsDomain(value: String): Boolean {
+    if (value.isEmpty() || value.length > 253) return false
+    return value.split('.').all { label ->
+        label.isNotEmpty() &&
+            label.length <= 63 &&
+            label.first().isLetterOrDigit() &&
+            label.last().isLetterOrDigit() &&
+            label.all { it.isLetterOrDigit() || it == '-' }
+    }
+}
+
 fun isValidIpOrSubnet(ip: String): Boolean {
     // Check normal IP or Subnet format like 192.168.1.0/24 or 192.168.1.10
     val normalIpPattern = "^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$".toRegex()

@@ -17,6 +17,7 @@ import org.junit.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when` as whenever
 import org.mockito.Mockito.doReturn
+import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyString
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -45,7 +46,7 @@ class ShellConsoleViewModelTest {
     @Test
     fun testRunCommand() = runTest(testDispatcher) {
         doReturn("PING 8.8.8.8 (8.8.8.8): 56 data bytes\n64 bytes from 8.8.8.8")
-            .`when`(repository).executeCommand(anyString())
+            .`when`(repository).executeCommand(anyString(), anyBoolean())
 
         val viewModel = ShellConsoleViewModel(repository)
         viewModel.runCommand("ping 8.8.8.8")

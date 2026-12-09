@@ -166,14 +166,45 @@ object RouterDiscoveryService {
         if (ips.isEmpty())
             return@coroutineScope emptyList()
 
-        val httpRouters = sweepSubnet(ips, "http")
-        if (httpRouters.isNotEmpty()) return@coroutineScope httpRouters
+        val httpResults = sweepSubnet(ips, "http")
+
+        // A strong Padavan marker (firmware page markers or the httpd server
+        // header) means the router was found. A weak Basic-auth-only match can
+        // be a NAS or printer, so in that case still probe HTTPS for hosts
+        // that did not answer HTTP instead of letting it mask a TLS-only
+        // Padavan.
+        if (httpResults.any { it.strongMatch }) {
+            return@coroutineScope httpResults
+                .map { it.baseUrl }
+                .distinct()
+                .sortedBy { lastOctetOf(it) }
+        }
+
+        val httpHosts = httpResults.mapNotNull { it.baseUrl.toHttpUrlOrNull()?.host }.toSet()
+        val remainingIps = ips.filter { it !in httpHosts }
 
         // Padavan can be configured to serve its admin UI over TLS only.
-        sweepSubnet(ips, "https")
+        val httpsResults = if (remainingIps.isEmpty()) {
+            emptyList()
+        } else {
+            sweepSubnet(remainingIps, "https")
+        }
+
+        (httpResults + httpsResults)
+            .map { it.baseUrl }
+            .distinct()
+            .sortedBy { lastOctetOf(it) }
     }
 
-    private suspend fun sweepSubnet(ips: List<String>, scheme: String): List<String> = coroutineScope {
+    private fun lastOctetOf(baseUrl: String): Int =
+        baseUrl.toHttpUrlOrNull()?.host
+            ?.substringAfterLast('.')
+            ?.toIntOrNull()
+            ?: 0
+
+    private data class ProbeResult(val baseUrl: String, val strongMatch: Boolean)
+
+    private suspend fun sweepSubnet(ips: List<String>, scheme: String): List<ProbeResult> = coroutineScope {
         val limiter = Semaphore(12)
         ips.map { ip ->
             async(Dispatchers.IO) {
@@ -186,8 +217,6 @@ object RouterDiscoveryService {
             }
         }.awaitAll()
             .filterNotNull()
-            .distinct()
-            .sortedBy { it.substringAfterLast('.').toIntOrNull() ?: 0 }
     }
 
     suspend fun probeIp(ip: String): Boolean = resolveRouterBaseUrl(ip) != null
@@ -200,7 +229,7 @@ object RouterDiscoveryService {
     suspend fun resolveRouterBaseUrl(address: String): String? {
         for (baseUrl in candidateBaseUrls(address)) {
             val resolved = probeBaseUrl(baseUrl, clientForUrl(baseUrl))
-            if (resolved != null) return resolved
+            if (resolved != null) return resolved.baseUrl
         }
         return null
     }
@@ -220,8 +249,14 @@ object RouterDiscoveryService {
             else -> null
         }
         val withoutScheme = if (scheme != null) trimmed.substringAfter("://") else trimmed
-        val authority = withoutScheme.substringBefore('/')
-        if (authority.isBlank()) return emptyList()
+        val authorityRaw = withoutScheme.substringBefore('/')
+        if (authorityRaw.isBlank()) return emptyList()
+        // Bare IPv6 literals must be bracketed in a URL authority.
+        val authority = if (authorityRaw.count { it == ':' } > 1 && !authorityRaw.startsWith("[")) {
+            "[$authorityRaw]"
+        } else {
+            authorityRaw
+        }
 
         if (scheme != null) return listOf("$scheme://$authority")
 
@@ -237,12 +272,12 @@ object RouterDiscoveryService {
      * Name-agnostic router probe. Returns the canonical base URL that
      * answered, which may differ from [baseUrl] after a redirect.
      */
-    private suspend fun probeBaseUrl(baseUrl: String, client: OkHttpClient): String? =
+    private suspend fun probeBaseUrl(baseUrl: String, client: OkHttpClient): ProbeResult? =
         withContext(Dispatchers.IO) {
             try {
                 val request = Request.Builder().url("$baseUrl/index.asp").build()
                 client.newCall(request).execute().use { response ->
-                    if (!isPadavanResponse(response)) return@withContext null
+                    val strongMatch = padavanMatchStrength(response) ?: return@withContext null
 
                     val finalUrl = response.request.url
                     val isDefaultPort =
@@ -250,7 +285,10 @@ object RouterDiscoveryService {
                             (finalUrl.scheme == "https" && finalUrl.port == 443)
                     val host = if (finalUrl.host.contains(':')) "[${finalUrl.host}]" else finalUrl.host
                     val port = if (isDefaultPort) "" else ":${finalUrl.port}"
-                    return@withContext "${finalUrl.scheme}://$host$port"
+                    return@withContext ProbeResult(
+                        baseUrl = "${finalUrl.scheme}://$host$port",
+                        strongMatch = strongMatch
+                    )
                 }
             } catch (e: Exception) {
                 // Silently ignore connection errors during network discovery scans
@@ -258,24 +296,17 @@ object RouterDiscoveryService {
             }
         }
 
-    private fun isPadavanResponse(response: okhttp3.Response): Boolean {
-        // Any Basic-auth challenge on index.asp is a candidate. The
-        // router's realm/name may differ between Padavan builds.
-        val authHeader = response.header("WWW-Authenticate")
-        if (authHeader != null && authHeader.contains("Basic", ignoreCase = true)) {
-            return true
-        }
-
-        // Some firmware serves index.asp without auth but identifies
-        // itself via the httpd server header.
+    /**
+     * Returns true for a strong Padavan match (page markers or `Server: httpd`),
+     * false for a Basic-auth-only challenge, and null when this is not Padavan.
+     */
+    private fun padavanMatchStrength(response: okhttp3.Response): Boolean? {
         val server = response.header("Server")
-        if (server != null && server.contains("httpd", ignoreCase = true)) {
-            return true
-        }
+        val serverIsHttpd = server != null && server.contains("httpd", ignoreCase = true)
 
         if (response.isSuccessful) {
             val body = response.body.string()
-            return body.contains("<title>Padavan", ignoreCase = true) ||
+            if (body.contains("<title>Padavan", ignoreCase = true) ||
                 body.contains("Padavan", ignoreCase = true) ||
                 body.contains("RT-N56U", ignoreCase = true) ||
                 body.contains("RM-AC2100", ignoreCase = true) ||
@@ -283,8 +314,28 @@ object RouterDiscoveryService {
                 body.contains("/bootstrap/js/bootstrap.min.js", ignoreCase = true) ||
                 body.contains("/state.js", ignoreCase = true) ||
                 body.contains("login.js", ignoreCase = true)
+            ) {
+                return true
+            }
         }
-        return false
+
+        if (serverIsHttpd) {
+            // Server: httpd is common to several embedded web servers. It is
+            // only a strong match when it also issues a Basic-auth challenge
+            // (Padavan's login page) or when the body already matched above.
+            val authHeader = response.header("WWW-Authenticate")
+            if (authHeader != null && authHeader.contains("Basic", ignoreCase = true)) {
+                return true
+            }
+        }
+
+        // A bare Basic challenge is only a candidate; the device may be a NAS
+        // or printer rather than a Padavan router.
+        val authHeader = response.header("WWW-Authenticate")
+        if (authHeader != null && authHeader.contains("Basic", ignoreCase = true)) {
+            return false
+        }
+        return null
     }
 
     /**

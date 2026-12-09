@@ -24,6 +24,15 @@ class RouterMonitorWorker(
         }
 
         val credentialStore = CredentialStore(context)
+
+        // Background monitoring can only authenticate with a persisted
+        // password. A fresh CredentialStore inside the worker has no
+        // in-memory session password, so running with "Remember Credentials"
+        // disabled would produce false "router offline" alerts on every run.
+        if (!credentialStore.isRememberCredentials() || credentialStore.getPassword().isEmpty()) {
+            return Result.success()
+        }
+
         val repository = DefaultPadavanRepository(credentialStore)
         val notificationHelper = NotificationHelper(context)
 
@@ -37,12 +46,18 @@ class RouterMonitorWorker(
                     val shouldNotifyTemp = settingsDataStore.isNotifyHighTemp().first()
                     val threshold = settingsDataStore.getHighTempThreshold().first()
                     val cpuTemp = status.cpuTemp ?: 0f
+                    val isHot = shouldNotifyTemp && cpuTemp > threshold
+                    val wasHot = settingsDataStore.isHighTempAlertActive().first()
 
-                    if (shouldNotifyTemp && cpuTemp > threshold) {
+                    if (isHot && !wasHot) {
                         notificationHelper.showNotification(
                             "High CPU Temperature Alert 🌡️",
-                            "Your router CPU temperature is extremely high: ${status.cpuTemp} (Threshold: $threshold°C)"
+                            "Your router CPU temperature is extremely high: ${status.cpuTemp} (Threshold: $threshold°C)",
+                            NotificationHelper.NOTIFICATION_ID_TEMPERATURE
                         )
+                    }
+                    if (isHot != wasHot) {
+                        settingsDataStore.setHighTempAlertActive(isHot)
                     }
                 }.onFailure { exception ->
                     hasFailure = true
@@ -60,18 +75,28 @@ class RouterMonitorWorker(
                         val shouldNotifyWan = settingsDataStore.isNotifyWanDisconnect().first()
 
                         if (shouldNotifyWan) {
-                            if (currentWanIp == "0.0.0.0" || currentWanIp.isEmpty()) {
-                                // WAN is disconnected
-                                notificationHelper.showNotification(
-                                    "WAN Connection Disconnected 🔴",
-                                    "The internet gateway connection was lost. External IP is empty."
-                                )
-                            } else if (!lastWanIp.isNullOrEmpty() && lastWanIp != currentWanIp && currentWanIp != "0.0.0.0" && currentWanIp.isNotEmpty()) {
-                                // IP changed or recovered from "0.0.0.0"
-                                notificationHelper.showNotification(
-                                    "WAN Connection Reassigned 🌐",
-                                    "The internet connection is restored! External IP: $currentWanIp"
-                                )
+                            val wasConnected = !lastWanIp.isNullOrEmpty() && lastWanIp != "0.0.0.0"
+                            val isConnected = currentWanIp.isNotEmpty() && currentWanIp != "0.0.0.0"
+                            when {
+                                // Only alert on the transition into a disconnected
+                                // state; otherwise the same alert fires every run.
+                                !isConnected && wasConnected -> {
+                                    notificationHelper.showNotification(
+                                        "WAN Connection Disconnected 🔴",
+                                        "The internet gateway connection was lost. External IP is empty.",
+                                        NotificationHelper.NOTIFICATION_ID_WAN
+                                    )
+                                }
+                                // Recovered from a known disconnected state, or
+                                // the router obtained a different external IP.
+                                isConnected && !lastWanIp.isNullOrEmpty() &&
+                                    (!wasConnected || lastWanIp != currentWanIp) -> {
+                                    notificationHelper.showNotification(
+                                        "WAN Connection Reassigned 🌐",
+                                        "The internet connection is restored! External IP: $currentWanIp",
+                                        NotificationHelper.NOTIFICATION_ID_WAN
+                                    )
+                                }
                             }
                         }
 
@@ -99,7 +124,9 @@ class RouterMonitorWorker(
                                 val name = dev.hostname.ifEmpty { dev.ipAddress }
                                 notificationHelper.showNotification(
                                     "New Device Connected 📱",
-                                    "Device '$name' (${dev.macAddress}) has joined the network."
+                                    "Device '$name' (${dev.macAddress}) has joined the network.",
+                                    NotificationHelper.NOTIFICATION_ID_DEVICE_BASE +
+                                        (dev.macAddress.hashCode() and 0x00FFFFFF)
                                 )
                             }
                         }
@@ -114,21 +141,33 @@ class RouterMonitorWorker(
             }
 
             val lastOnline = settingsDataStore.getLastKnownOnline().first() ?: true
+            val isAuthFailure = hasFailure &&
+                (failureMessage.contains("401") || failureMessage.contains("403"))
 
             if (hasFailure) {
+                if (isAuthFailure) {
+                    // Wrong/absent credentials will not fix themselves by
+                    // retrying; do not report the router as offline.
+                    return Result.success()
+                }
                 if (lastOnline) {
                     notificationHelper.showNotification(
                         "Router Connection Offline 🔴",
-                        "Cannot connect to the router at ${repository.getRouterIp()}. Please check your connection."
+                        "Cannot connect to the router at ${repository.getRouterIp()}. Please check your connection.",
+                        NotificationHelper.NOTIFICATION_ID_ROUTER
                     )
                     settingsDataStore.saveLastKnownOnline(false)
                 }
-                return Result.retry()
+                // Periodic work already runs again on the configured interval.
+                // Retrying would use WorkManager's short backoff and could poll
+                // far more often than the user selected.
+                return Result.success()
             } else {
                 if (!lastOnline) {
                     notificationHelper.showNotification(
                         "Router Connection Online 🟢",
-                        "Connected to the router at ${repository.getRouterIp()}."
+                        "Connected to the router at ${repository.getRouterIp()}.",
+                        NotificationHelper.NOTIFICATION_ID_ROUTER
                     )
                 }
                 settingsDataStore.saveLastKnownOnline(true)
@@ -136,7 +175,9 @@ class RouterMonitorWorker(
             }
         } catch (e: Exception) {
             e.printStackTrace()
-            return Result.retry()
+            // Let the periodic schedule decide when to try again; Result.retry
+            // would bypass the user's selected interval.
+            return Result.success()
         }
     }
 }

@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.padavancontrol.data.PadavanRepository
 import com.example.padavancontrol.data.models.FirewallConfig
+import com.example.padavancontrol.data.models.LanConfig
+import com.example.padavancontrol.data.models.ScriptConfig
 import com.example.padavancontrol.data.models.ServiceFilterRule
 import com.example.padavancontrol.data.models.MacFilterRule
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -14,6 +16,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class AdvancedFirewallUiState(
     val config: FirewallConfig = FirewallConfig(),
@@ -36,6 +40,9 @@ class AdvancedFirewallViewModel(
 
     private val _toastMessage = MutableSharedFlow<String>()
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
+
+    /** Serializes read-modify-write cycles on the dnsmasq/script config. */
+    private val dnsConfigMutex = Mutex()
 
     fun loadConfig(page: String) {
         _uiState.update { it.copy(isLoading = true, loadProgress = 0.2f, loadStatus = "Fetching configuration...", errorMessage = null, saveSuccess = false) }
@@ -184,88 +191,122 @@ class AdvancedFirewallViewModel(
     }
 
     fun addDomainBlock(domain: String, page: String) {
-        val currentDomains = _uiState.value.blockedDomains.toMutableList()
-        if (currentDomains.contains(domain)) return
-        currentDomains.add(domain)
-        saveDnsIpsetConfig(currentDomains, page)
+        if (_uiState.value.blockedDomains.contains(domain)) return
+        _uiState.update { it.copy(blockedDomains = it.blockedDomains + domain) }
+        saveDnsIpsetConfig(page)
     }
 
     fun deleteDomainBlock(domain: String, page: String) {
-        val currentDomains = _uiState.value.blockedDomains.toMutableList()
-        currentDomains.remove(domain)
-        saveDnsIpsetConfig(currentDomains, page)
+        _uiState.update { it.copy(blockedDomains = it.blockedDomains - domain) }
+        saveDnsIpsetConfig(page)
     }
 
     fun toggleBlockPublicDoh(enabled: Boolean, page: String) {
         if (_uiState.value.blockPublicDoh == enabled) return
         _uiState.update { it.copy(blockPublicDoh = enabled) }
-        saveDnsIpsetConfig(_uiState.value.blockedDomains, page)
+        saveDnsIpsetConfig(page)
     }
 
-    private fun saveDnsIpsetConfig(domains: List<String>, page: String) {
+    private fun saveDnsIpsetConfig(page: String) {
         _uiState.update { it.copy(isSaving = true, errorMessage = null, saveSuccess = false) }
         viewModelScope.launch {
             try {
-                var currentLanConfig: com.example.padavancontrol.data.models.LanConfig? = null
-                repository.getLanConfig(page).collect { result ->
-                    currentLanConfig = result.getOrNull()
-                }
+                dnsConfigMutex.withLock {
+                    _uiState.update { it.copy(isSaving = true) }
+                    // Read inside the lock so queued rapid add/delete actions
+                    // each persist the latest complete list.
+                    val attemptedDomains = _uiState.value.blockedDomains
+                    val attemptedDoh = _uiState.value.blockPublicDoh
 
-                if (currentLanConfig == null) {
-                    _uiState.update { it.copy(isSaving = false, errorMessage = "Failed to fetch LAN configuration for updating.") }
-                    _toastMessage.emit("Failed to save domains.")
-                    return@launch
-                }
-
-                val updatedDnsmasq = updateDnsmasqConf(currentLanConfig!!.dnsmasqDnsmasqConf, domains)
-                val updatedLanConfig = currentLanConfig!!.copy(dnsmasqDnsmasqConf = updatedDnsmasq)
-
-                val saveLanSuccess = repository.saveLanConfig(page, updatedLanConfig)
-                if (!saveLanSuccess) {
-                    _uiState.update { it.copy(isSaving = false, errorMessage = "Failed to save dnsmasq configuration to router.") }
-                    _toastMessage.emit("Failed to save domains.")
-                    return@launch
-                }
-
-                var currentScriptConfig: com.example.padavancontrol.data.models.ScriptConfig? = null
-                repository.getScriptConfig("Advanced_Scripts_Content.asp").collect { result ->
-                    currentScriptConfig = result.getOrNull()
-                }
-
-                if (currentScriptConfig == null) {
-                    _uiState.update { it.copy(isSaving = false, errorMessage = "Failed to fetch Script configuration.") }
-                    _toastMessage.emit("Failed to save domains.")
-                    return@launch
-                }
-
-                val updatedIpRules = updateScriptIpRules(currentScriptConfig!!.scriptIpRules, _uiState.value.blockPublicDoh)
-                val updatedScriptConfig = currentScriptConfig!!.copy(scriptIpRules = updatedIpRules)
-
-                val saveScriptSuccess = repository.saveScriptConfig("Advanced_Scripts_Content.asp", updatedScriptConfig)
-                if (!saveScriptSuccess) {
-                    _uiState.update { it.copy(isSaving = false, errorMessage = "Failed to save startup scripts to router.") }
-                    _toastMessage.emit("Failed to save domains.")
-                    return@launch
-                }
-
-                if (!repository.commitFlash()) {
-                    _uiState.update {
-                        it.copy(
-                            isSaving = false,
-                            errorMessage = "Failed to commit settings to router flash."
-                        )
+                    val error = persistDnsConfig(page, attemptedDomains, attemptedDoh)
+                    if (error == null) {
+                        _uiState.update { it.copy(isSaving = false, saveSuccess = true) }
+                        _toastMessage.emit("Settings applied successfully.")
+                    } else {
+                        // Do not keep showing an optimistic change the router
+                        // rejected. If another change arrived while this save
+                        // was running, leave it for the queued save instead of
+                        // wiping it with the reloaded state.
+                        val unchanged = _uiState.value.blockedDomains == attemptedDomains &&
+                            _uiState.value.blockPublicDoh == attemptedDoh
+                        if (unchanged) {
+                            syncDnsConfigFromRouter(page)
+                        }
+                        _uiState.update { it.copy(isSaving = false, errorMessage = error) }
+                        _toastMessage.emit("Failed to save domains.")
                     }
-                    _toastMessage.emit("Failed to save domains.")
-                    return@launch
                 }
-                repository.executeCommand("restart_firewall; restart_dhcpd")
-
-                _uiState.update { it.copy(blockedDomains = domains, isSaving = false, saveSuccess = true) }
-                _toastMessage.emit("Settings applied successfully.")
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false, errorMessage = e.message ?: "An unexpected error occurred.") }
                 _toastMessage.emit("Failed to apply settings.")
             }
+        }
+    }
+
+    /** Returns null on success, or a user-facing error message. */
+    private suspend fun persistDnsConfig(
+        page: String,
+        domains: List<String>,
+        blockDoh: Boolean
+    ): String? {
+        var currentLanConfig: LanConfig? = null
+        repository.getLanConfig(page).collect { result ->
+            currentLanConfig = result.getOrNull()
+        }
+        val lanConfig = currentLanConfig ?: return "Failed to fetch LAN configuration for updating."
+
+        val updatedDnsmasq = updateDnsmasqConf(lanConfig.dnsmasqDnsmasqConf, domains)
+        val updatedLanConfig = lanConfig.copy(dnsmasqDnsmasqConf = updatedDnsmasq)
+        if (!repository.saveLanConfig(page, updatedLanConfig)) {
+            return "Failed to save dnsmasq configuration to router."
+        }
+
+        var currentScriptConfig: ScriptConfig? = null
+        repository.getScriptConfig("Advanced_Scripts_Content.asp").collect { result ->
+            currentScriptConfig = result.getOrNull()
+        }
+        val scriptConfig = currentScriptConfig ?: return "Failed to fetch Script configuration."
+
+        val updatedScriptConfig = scriptConfig.copy(
+            scriptIpRules = updateScriptIpRules(scriptConfig.scriptIpRules, blockDoh)
+        )
+        if (!repository.saveScriptConfig("Advanced_Scripts_Content.asp", updatedScriptConfig)) {
+            return "Failed to save startup scripts to router."
+        }
+
+        if (!repository.commitFlash()) {
+            return "Failed to commit settings to router flash."
+        }
+        repository.executeCommand("restart_firewall; restart_dhcpd")
+        return null
+    }
+
+    private suspend fun syncDnsConfigFromRouter(page: String) {
+        try {
+            var lanConfig: LanConfig? = null
+            repository.getLanConfig(page).collect { result ->
+                lanConfig = result.getOrNull()
+            }
+            var scriptConfig: ScriptConfig? = null
+            repository.getScriptConfig("Advanced_Scripts_Content.asp").collect { result ->
+                scriptConfig = result.getOrNull()
+            }
+
+            val domains = lanConfig?.let { parseDomainsFromDnsmasq(it.dnsmasqDnsmasqConf) }
+            val blockDoh = scriptConfig?.let {
+                it.scriptIpRules.contains("# --- Padavan Control App DoH Block Start ---")
+            }
+            if (domains != null || blockDoh != null) {
+                _uiState.update {
+                    it.copy(
+                        blockedDomains = domains ?: it.blockedDomains,
+                        blockPublicDoh = blockDoh ?: it.blockPublicDoh
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            // Keep the optimistic state when even the reload fails; the error
+            // message has already told the user the save was not applied.
         }
     }
 

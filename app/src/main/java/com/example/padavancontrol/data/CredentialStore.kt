@@ -92,6 +92,18 @@ class CredentialStore(context: Context) : CertificatePinStore {
         }
     }
 
+    /**
+     * Drops the cached router name/model when the configured address changes.
+     * They belong to the previous router; keeping them makes the dashboard
+     * show the old router's identity until the app is restarted.
+     */
+    fun clearRouterIdentity() {
+        sharedPreferences.edit {
+            remove("hardware_model")
+            remove("router_name")
+        }
+    }
+
     fun saveRouterIp(ipAddress: String) {
         sharedPreferences.edit { putString("router_ip", ipAddress) }
     }

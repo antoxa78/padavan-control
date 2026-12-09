@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -113,6 +114,28 @@ class SettingsViewModelTest {
         // Advance another 250ms (total 550ms since last change), should save the final IP
         testDispatcher.scheduler.advanceTimeBy(250)
         verify(credentialStore, times(1)).saveRouterIp("192.168.2.3")
+    }
+
+    @Test
+    fun testInvalidRouterIpIsNotPersisted() = runTest(testDispatcher) {
+        val viewModel = SettingsViewModel(credentialStore, settingsDataStore)
+
+        viewModel.updateRouterIp("999.999.999.999")
+        assertNotNull(viewModel.uiState.value.routerIpError)
+
+        testDispatcher.scheduler.advanceTimeBy(1_000)
+        verify(credentialStore, never()).saveRouterIp(anyString())
+    }
+
+    @Test
+    fun testChangingRouterIpClearsCachedIdentity() = runTest(testDispatcher) {
+        val viewModel = SettingsViewModel(credentialStore, settingsDataStore)
+
+        viewModel.updateRouterIp("192.168.31.10")
+        testDispatcher.scheduler.advanceTimeBy(1_000)
+
+        verify(credentialStore).saveRouterIp("192.168.31.10")
+        verify(credentialStore).clearRouterIdentity()
     }
 
     @Test

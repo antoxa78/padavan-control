@@ -145,6 +145,7 @@ class SettingsDataStore(private val applicationContext: Context) {
     private val notifyNewDeviceKey = booleanPreferencesKey("notify_new_device")
     private val notifyHighTempKey = booleanPreferencesKey("notify_high_temp")
     private val highTempThresholdKey = intPreferencesKey("high_temp_threshold")
+    private val highTempAlertActiveKey = booleanPreferencesKey("high_temp_alert_active")
 
     suspend fun setNotifyWanDisconnect(enabled: Boolean) {
         applicationContext.dataStore.edit { prefs -> prefs[notifyWanDisconnectKey] = enabled }
@@ -173,6 +174,18 @@ class SettingsDataStore(private val applicationContext: Context) {
 
     fun getHighTempThreshold(): Flow<Int> =
         applicationContext.dataStore.data.map { prefs -> prefs[highTempThresholdKey] ?: 75 }
+
+    /**
+     * Tracks whether an over-temperature alert has already been sent, so the
+     * worker only notifies on the transition into the hot state instead of on
+     * every 15-minute poll.
+     */
+    suspend fun setHighTempAlertActive(active: Boolean) {
+        applicationContext.dataStore.edit { prefs -> prefs[highTempAlertActiveKey] = active }
+    }
+
+    fun isHighTempAlertActive(): Flow<Boolean> =
+        applicationContext.dataStore.data.map { prefs -> prefs[highTempAlertActiveKey] ?: false }
 
     /**
      * Single combined flow for all background-monitoring preferences.

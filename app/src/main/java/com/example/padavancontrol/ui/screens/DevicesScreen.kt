@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Computer
@@ -252,6 +253,28 @@ fun DevicesScreen(
                         items(wiredClients, key = { "${it.macAddress}_${it.ipAddress}_Wired" }) { client ->
                             DeviceRowItem(
                                 client = client,
+                                onClick = { selectedClient = client }
+                            )
+                        }
+                    }
+
+                    // Offline clients are still actionable: a device that was
+                    // blocked before it disconnected must remain visible so it
+                    // can be unblocked again.
+                    if (offlineClients.isNotEmpty()) {
+                        item {
+                            DeviceSectionHeader(
+                                title = t("Offline / Blocked Devices"),
+                                count = offlineClients.size
+                            )
+                        }
+                        itemsIndexed(
+                            offlineClients,
+                            key = { index, client -> "offline_${client.macAddress}_$index" }
+                        ) { _, client ->
+                            DeviceRowItem(
+                                client = client,
+                                isOffline = true,
                                 onClick = { selectedClient = client }
                             )
                         }

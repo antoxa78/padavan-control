@@ -79,6 +79,9 @@ class TrafficViewModel(
             startPolling()
         } else {
             pollingJob?.cancel()
+            // Do not charge the whole time spent away from the screen to the
+            // first sample when polling resumes.
+            lastTimestamp = 0L
         }
     }
 

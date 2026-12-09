@@ -65,6 +65,18 @@ class RouterDiscoveryServiceTest {
     }
 
     @Test
+    fun testCandidateBaseUrls_bareIpv6_isBracketed() {
+        assertEquals(
+            listOf("http://[fe80::1]", "https://[fe80::1]"),
+            RouterDiscoveryService.candidateBaseUrls("fe80::1")
+        )
+        assertEquals(
+            listOf("https://[fe80::1]"),
+            RouterDiscoveryService.candidateBaseUrls("https://[fe80::1]")
+        )
+    }
+
+    @Test
     fun testIsVpnActive_whenVpnIsActive_returnsTrue() {
         val context = mock(Context::class.java)
         val connectivityManager = mock(ConnectivityManager::class.java)

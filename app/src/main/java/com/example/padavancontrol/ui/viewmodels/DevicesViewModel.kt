@@ -48,6 +48,7 @@ class DevicesViewModel(
     }
 
     private fun startPolling() {
+        isPollingActive = true
         pollingJob?.cancel()
         pollingJob = viewModelScope.launch {
             while (isActive) {
@@ -80,9 +81,12 @@ class DevicesViewModel(
             }
             
             if (success) {
-                // Poll immediately after a short delay to get the new state
+                // Poll immediately after a short delay to get the new state,
+                // but only if the Devices screen is still active.
                 delay(2000)
-                startPolling()
+                if (isPollingActive) {
+                    startPolling()
+                }
             } else {
                 _toastMessage.emit(
                     if (client.blockIndex != -1) {

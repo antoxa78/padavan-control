@@ -195,6 +195,12 @@ fun AdvancedLanScreen(
                 dhcpEndError = "Invalid end IP pool format"
                 isValid = false
             }
+            val start = ipToLong(config.dhcpStart)
+            val end = ipToLong(config.dhcpEnd)
+            if (start != null && end != null && start > end) {
+                dhcpEndError = "End IP must be greater than or equal to the start IP"
+                isValid = false
+            }
             if (config.dhcpLease < 120L || config.dhcpLease > 604800L) {
                 leaseError = "Lease time must be between 120 and 604800 seconds"
                 isValid = false
@@ -1527,6 +1533,18 @@ fun AdvancedLanScreen(
 fun isValidIp(ip: String): Boolean {
     val pattern = "^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$".toRegex()
     return ip.matches(pattern)
+}
+
+fun ipToLong(ip: String): Long? {
+    val parts = ip.split('.')
+    if (parts.size != 4) return null
+    var result = 0L
+    for (part in parts) {
+        val value = part.toLongOrNull() ?: return null
+        if (value !in 0..255) return null
+        result = (result shl 8) or value
+    }
+    return result
 }
 
 fun isValidMac(mac: String): Boolean {

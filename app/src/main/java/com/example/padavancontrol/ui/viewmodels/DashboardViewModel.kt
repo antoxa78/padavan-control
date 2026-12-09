@@ -53,6 +53,7 @@ class DashboardViewModel(
 
     private var isPollingActive = false
     private var identityRefreshAttempted = false
+    private var lastIdentityRefreshAttemptMs = 0L
     private val pollingBackoff = PollingBackoff(baseDelayMs = 1500L)
 
     init {
@@ -112,12 +113,24 @@ class DashboardViewModel(
 
     private suspend fun fetchDashboardData(showLoadingIndicator: Boolean): Boolean = kotlinx.coroutines.coroutineScope {
         val state = _uiState.value
-        if (!identityRefreshAttempted &&
-            (state.routerName.isBlank() || state.hardwareModel.isBlank() ||
-                state.hardwareModel.equals("UNKNOWN", ignoreCase = true))
+        // A new router address means the cached name/model belong to the old
+        // router. Allow the identity refresh below to run again.
+        val storedIp = credentialStore.getRouterIp()
+        val routerChanged = state.routerIp.isNotBlank() && state.routerIp != storedIp
+        if (routerChanged) {
+            identityRefreshAttempted = false
+            lastIdentityRefreshAttemptMs = 0L
+        }
+        val identityMissing = routerChanged ||
+            state.routerName.isBlank() ||
+            state.hardwareModel.isBlank() ||
+            state.hardwareModel.equals("UNKNOWN", ignoreCase = true)
+        val now = System.currentTimeMillis()
+        if (identityMissing &&
+            (!identityRefreshAttempted || now - lastIdentityRefreshAttemptMs >= 60_000L)
         ) {
-            identityRefreshAttempted = true
-            repository.refreshRouterIdentity()
+            lastIdentityRefreshAttemptMs = now
+            identityRefreshAttempted = repository.refreshRouterIdentity()
         }
         updateConnectionInfo()
 
@@ -190,9 +203,15 @@ class DashboardViewModel(
     }
 
     fun toggleWifi2G(enable: Boolean) {
+        val previous = _uiState.value.wifi2GEnabled
         _uiState.update { it.copy(wifi2GEnabled = enable) }
         viewModelScope.launch {
             val success = repository.toggleWifi2G(enable)
+            if (!success) {
+                _uiState.update { state ->
+                    if (state.wifi2GEnabled == enable) state.copy(wifi2GEnabled = previous) else state
+                }
+            }
             val message = if (success) {
                 "2.4G Wi-Fi toggled successfully"
             } else {
@@ -203,9 +222,15 @@ class DashboardViewModel(
     }
 
     fun toggleWifi5G(enable: Boolean) {
+        val previous = _uiState.value.wifi5GEnabled
         _uiState.update { it.copy(wifi5GEnabled = enable) }
         viewModelScope.launch {
             val success = repository.toggleWifi5G(enable)
+            if (!success) {
+                _uiState.update { state ->
+                    if (state.wifi5GEnabled == enable) state.copy(wifi5GEnabled = previous) else state
+                }
+            }
             val message = if (success) {
                 "5G Wi-Fi toggled successfully"
             } else {

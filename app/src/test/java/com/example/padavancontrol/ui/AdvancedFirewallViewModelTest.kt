@@ -23,6 +23,7 @@ import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when` as whenever
+import org.mockito.ArgumentMatchers.anyBoolean
 
 /**
  * Kotlin-safe wrapper for Mockito's any() matcher.
@@ -138,7 +139,7 @@ class AdvancedFirewallViewModelTest {
         }.`when`(repository).saveScriptConfig(anyString(), anyNonNull())
 
         whenever(repository.commitFlash()).thenReturn(true)
-        whenever(repository.executeCommand(anyString())).thenReturn("Success")
+        whenever(repository.executeCommand(anyString(), anyBoolean())).thenReturn("Success")
 
         // Load config first to set initial state
         viewModel?.loadConfig("Advanced_DHCP_Content.asp")
@@ -232,6 +233,32 @@ class AdvancedFirewallViewModelTest {
     }
 
     @Test
+    fun testFailedDomainSaveReloadsRouterState() = runTest(testDispatcher) {
+        val initialDnsmasq = "dhcp-range=192.168.2.10,192.168.2.200,24h"
+        val mockLanConfig = LanConfig(dnsmasqDnsmasqConf = initialDnsmasq)
+        val mockScriptConfig = ScriptConfig(scriptIpRules = "")
+
+        whenever(repository.getLanConfig("Advanced_DHCP_Content.asp"))
+            .thenReturn(flowOf(Result.success(mockLanConfig)))
+        whenever(repository.getScriptConfig("Advanced_Scripts_Content.asp"))
+            .thenReturn(flowOf(Result.success(mockScriptConfig)))
+        whenever(repository.saveLanConfig(anyString(), anyNonNull())).thenReturn(false)
+
+        viewModel?.loadConfig("Advanced_DHCP_Content.asp")
+        advanceUntilIdle()
+        assertEquals(0, viewModel?.uiState?.value?.blockedDomains?.size)
+
+        viewModel?.addDomainBlock("example.com", "Advanced_DHCP_Content.asp")
+        advanceUntilIdle()
+
+        val state = viewModel?.uiState?.value
+        // The optimistic entry must be rolled back because the router rejected
+        // the save.
+        assertEquals(0, state?.blockedDomains?.size)
+        assertTrue(state?.errorMessage?.contains("dnsmasq") == true)
+    }
+
+    @Test
     fun testLoadConfigFailure() = runTest(testDispatcher) {
         val errorMsg = "Connection refused"
         whenever(repository.getLanConfig("Advanced_DHCP_Content.asp")).thenReturn(flowOf(Result.failure(RuntimeException(errorMsg))))
@@ -260,7 +287,7 @@ class AdvancedFirewallViewModelTest {
         }.`when`(repository).saveScriptConfig(anyString(), anyNonNull())
         whenever(repository.saveLanConfig(anyString(), anyNonNull())).thenReturn(true)
         whenever(repository.commitFlash()).thenReturn(true)
-        whenever(repository.executeCommand(anyString())).thenReturn("Success")
+        whenever(repository.executeCommand(anyString(), anyBoolean())).thenReturn("Success")
 
         // Initial load
         viewModel?.loadConfig("Advanced_DHCP_Content.asp")

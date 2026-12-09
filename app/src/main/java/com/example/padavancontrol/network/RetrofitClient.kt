@@ -64,7 +64,7 @@ object RetrofitClient {
         passwordProvider: () -> String,
         certificatePinStore: CertificatePinStore? = null
     ) {
-        val formattedIp = formatIp(ipAddress)
+        val formattedIp = requireValidAddress(ipAddress)
 
         // Lock-free fast path for already initialized state
         if (formattedIp == currentIp && apiServiceInstance != null) {
@@ -108,7 +108,7 @@ object RetrofitClient {
         passwordProvider: () -> String,
         certificatePinStore: CertificatePinStore? = null
     ) {
-        this.currentIp = formatIp(ipAddress)
+        this.currentIp = requireValidAddress(ipAddress)
         this.usernameProvider = usernameProvider
         this.passwordProvider = passwordProvider
         if (certificatePinStore != null) {
@@ -127,13 +127,42 @@ object RetrofitClient {
 
     internal fun formatIp(ipAddress: String): String {
         val trimmed = ipAddress.trim()
-        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            val schemeEnd = trimmed.indexOf("://")
+            val normalized = trimmed.substring(0, schemeEnd).lowercase() +
+                trimmed.substring(schemeEnd)
+            return if (normalized.endsWith("/")) normalized else "$normalized/"
         }
-        val isHttpsPort = trimmed.endsWith(":443") || trimmed.contains(":443/") ||
-                          trimmed.endsWith(":8443") || trimmed.contains(":8443/")
+        val colonCount = trimmed.count { it == ':' }
+        val isHttpsPort = colonCount == 1 &&
+            (trimmed.endsWith(":443") || trimmed.contains(":443/") ||
+                trimmed.endsWith(":8443") || trimmed.contains(":8443/"))
         val scheme = if (isHttpsPort) "https://" else "http://"
-        return if (trimmed.endsWith("/")) "$scheme$trimmed" else "$scheme$trimmed/"
+        val authority = trimmed.trimEnd('/')
+        val urlAuthority = if (authority.count { it == ':' } > 1 && !authority.startsWith("[")) {
+            "[$authority]"
+        } else {
+            authority
+        }
+        return "$scheme$urlAuthority/"
+    }
+
+    /**
+     * Validates an address before it is stored in the singleton. Leaving the
+     * previous, valid state intact on bad input prevents Retrofit from throwing
+     * halfway through a rebuild and then continuing to use a stale client.
+     */
+    private fun requireValidAddress(ipAddress: String): String {
+        require(RouterAddressValidator.isValid(ipAddress)) {
+            "Invalid router address: ${ipAddress.ifBlank { "(blank)" }}"
+        }
+        val formatted = formatIp(ipAddress)
+        require(formatted.toHttpUrlOrNull() != null) {
+            "Invalid router address: ${ipAddress.ifBlank { "(blank)" }}"
+        }
+        return formatted
     }
 
     private val currentOrigin: HttpUrl?

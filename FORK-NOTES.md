@@ -6,6 +6,17 @@ Source copied from the patched fork:
 - Original release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.3-fixes
 - New signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.5-fixes
 
+## Unreleased bug-fix pass
+
+- Device Status now shows offline and blocked clients again, so a device that was blocked and then disconnected can be unblocked from the app.
+- Shared repositories/stores are owned by an activity-scoped ViewModel, so rotation no longer splits ViewModels between two repositories, cancels WAN page fetching, or loses the in-memory password when Remember Credentials is off.
+- Background monitoring requires remembered credentials and warns in Settings when they are disabled. High-temperature and WAN alerts now fire only on state changes, separate notification IDs prevent alerts from overwriting each other, and the monitoring interval (15/30/60 min) is persisted and reschedules WorkManager.
+- Router addresses are validated on the login and Settings screens, and Retrofit refuses an invalid address before mutating its cached client.
+- Shell commands now poll for a completion marker instead of reading output after a fixed 500 ms, and the Administration internet check no longer claims the firmware is up to date.
+- Backup/restore file I/O runs off the main thread; breadcrumbs label Hardware/Web Shell correctly; Wi-Fi switches roll back on failure; the dashboard refreshes router identity after an address change.
+- DNS/DoH changes are reverted from the router when a save fails, monitoring retries now wait for the configured interval, discovery still probes HTTPS for hosts that did not answer HTTP when the HTTP results are only weak Basic-auth matches, and firmware/backup uploads stream instead of reading the whole file into memory.
+- Low-priority cleanup: breadcrumbs are localized, notification taps open the app, admin file selections survive rotation, DataStore read errors are retried, DNS domain input is validated, DHCP pool ordering is checked, and IPv4-mapped IPv6 addresses are accepted.
+
 ## Unreleased review fixes
 
 - State-changing requests now include same-origin `Referer`/`Origin` headers. Recent Padavan builds return `403 Cross-origin request rejected` otherwise.

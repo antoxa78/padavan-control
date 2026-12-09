@@ -1,20 +1,28 @@
 package com.example.padavancontrol
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.example.padavancontrol.data.CredentialStore
@@ -35,7 +43,6 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.launch
 import com.example.padavancontrol.ui.screens.AdvancedSettingFormPlaceholderScreen
 import com.example.padavancontrol.ui.screens.AdvancedWirelessScreen
@@ -72,23 +79,12 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 import com.example.padavancontrol.ui.screens.SplashLoadingScreen
 import com.example.padavancontrol.network.RetrofitClient
 
 import com.example.padavancontrol.ui.viewmodels.AppViewModelFactory
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-
-sealed interface AppInitState {
-    object Loading : AppInitState
-    data class Success(
-        val credentialStore: CredentialStore,
-        val repository: DefaultPadavanRepository,
-        val settingsDataStore: SettingsDataStore
-    ) : AppInitState
-}
 
 /**
  * Lazily resolves activity-scoped ViewModels. This keeps every ViewModel
@@ -117,28 +113,48 @@ private class AppViewModels(provider: ViewModelProvider) {
 
 @Composable
 fun MainNavigation() {
-    val context = LocalContext.current.applicationContext
-    var initState by remember { mutableStateOf<AppInitState>(AppInitState.Loading) }
-
-    LaunchedEffect(context) {
-        withContext(Dispatchers.IO) {
-            val credentialStore = CredentialStore(context)
-            val repository = DefaultPadavanRepository(credentialStore)
-            val settingsDataStore = SettingsDataStore(context)
-            initState = AppInitState.Success(credentialStore, repository, settingsDataStore)
-        }
-    }
+    val dependencies: AppDependenciesViewModel = viewModel()
+    val initState by dependencies.state.collectAsStateWithLifecycle()
 
     when (val state = initState) {
-        is AppInitState.Loading -> {
-            SplashLoadingScreen()
-        }
-        is AppInitState.Success -> {
-            MainNavigationContent(
-                credentialStore = state.credentialStore,
-                repository = state.repository,
-                settingsDataStore = state.settingsDataStore
+        is AppInitState.Loading -> SplashLoadingScreen()
+        is AppInitState.Failure -> AppInitFailureScreen(
+            message = state.message,
+            onRetry = dependencies::retry
+        )
+        is AppInitState.Success -> MainNavigationContent(
+            credentialStore = state.credentialStore,
+            repository = state.repository,
+            settingsDataStore = state.settingsDataStore
+        )
+    }
+}
+
+@Composable
+private fun AppInitFailureScreen(message: String, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = t("Failed to initialize secure storage."),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Button(
+            onClick = onRetry,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = com.example.padavancontrol.theme.ArcherTeal
             )
+        ) {
+            Text(t("Retry"))
         }
     }
 }
@@ -151,12 +167,6 @@ fun MainNavigationContent(
 ) {
     val factory = remember(repository, credentialStore, settingsDataStore) {
         AppViewModelFactory(repository, credentialStore, settingsDataStore)
-    }
-
-    DisposableEffect(repository) {
-        onDispose {
-            repository.cancelActiveWork()
-        }
     }
 
     val viewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current) {

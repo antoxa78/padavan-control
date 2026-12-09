@@ -4,16 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.padavancontrol.data.CredentialStore
 import com.example.padavancontrol.data.SettingsDataStore
+import com.example.padavancontrol.network.RouterAddressValidator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class SettingsUiState(
     val routerIp: String = "",
+    val routerIpError: String? = null,
     val routerName: String = "",
     val hardwareModel: String = "",
     val rememberMe: Boolean = false,
@@ -39,6 +42,7 @@ class SettingsViewModel(
         _uiState.update {
             it.copy(
                 routerIp = credentialStore.getRouterIp(),
+                routerIpError = null,
                 routerName = credentialStore.getRouterName(),
                 hardwareModel = credentialStore.getHardwareModel(),
                 rememberMe = credentialStore.isRememberCredentials()
@@ -46,7 +50,12 @@ class SettingsViewModel(
         }
 
         viewModelScope.launch {
-            settingsDataStore.getMonitoringPreferences().collect { prefs ->
+            settingsDataStore.getMonitoringPreferences()
+                .retryWhen { _, attempt ->
+                    delay(1_000L * (attempt + 1).coerceAtMost(60L))
+                    true
+                }
+                .collect { prefs ->
                 _uiState.update {
                     it.copy(
                         monitoringEnabled = prefs.monitoringEnabled,
@@ -71,6 +80,7 @@ class SettingsViewModel(
         _uiState.update {
             it.copy(
                 routerIp = credentialStore.getRouterIp(),
+                routerIpError = null,
                 routerName = credentialStore.getRouterName(),
                 hardwareModel = credentialStore.getHardwareModel(),
                 rememberMe = credentialStore.isRememberCredentials()
@@ -79,13 +89,34 @@ class SettingsViewModel(
     }
 
     fun updateRouterIp(value: String) {
-        _uiState.update { it.copy(routerIp = value) }
+        val canonical = RouterAddressValidator.canonicalize(value)
+        _uiState.update {
+            it.copy(
+                routerIp = value,
+                routerIpError = if (value.isBlank() || canonical != null) {
+                    null
+                } else {
+                    "Enter a valid IP address or hostname"
+                }
+            )
+        }
 
-        // Debounce: cancel any pending save, then schedule a new one after 500ms
+        // Debounce: cancel any pending save, then schedule a new one after 500ms.
+        // Invalid input is never persisted.
         ipSaveJob?.cancel()
+        if (canonical == null) return
         ipSaveJob = viewModelScope.launch {
             delay(500)
-            credentialStore.saveRouterIp(value)
+            persistRouterAddress(canonical)
+        }
+    }
+
+    private fun persistRouterAddress(canonical: String) {
+        val previous = RouterAddressValidator.normalize(credentialStore.getRouterIp())
+        credentialStore.saveRouterIp(canonical)
+        if (previous != null && previous != RouterAddressValidator.normalize(canonical)) {
+            credentialStore.clearRouterIdentity()
+            _uiState.update { it.copy(routerName = "", hardwareModel = "") }
         }
     }
 
@@ -103,6 +134,11 @@ class SettingsViewModel(
     fun updateMonitoringEnabled(value: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setMonitoringEnabled(value)
+            if (!value) {
+                // Allow a fresh temperature alert if monitoring is enabled
+                // again while the router is still hot.
+                settingsDataStore.setHighTempAlertActive(false)
+            }
         }
     }
 
@@ -146,11 +182,11 @@ class SettingsViewModel(
     }
 
     override fun onCleared() {
-        // If there's a pending debounced IP save, persist it immediately
-        val currentIp = _uiState.value.routerIp
-        if (ipSaveJob?.isActive == true) {
+        // If there's a pending debounced IP save, persist it immediately.
+        val canonical = RouterAddressValidator.canonicalize(_uiState.value.routerIp)
+        if (canonical != null && ipSaveJob?.isActive == true) {
             ipSaveJob?.cancel()
-            credentialStore.saveRouterIp(currentIp)
+            persistRouterAddress(canonical)
         }
     }
 }

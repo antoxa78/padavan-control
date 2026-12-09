@@ -4,6 +4,7 @@ import com.example.padavancontrol.data.t
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,7 +44,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +70,7 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var intervalExpanded by remember { mutableStateOf(false) }
     val appVersion = remember {
         try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -140,7 +146,9 @@ fun SettingsScreen(
                         onValueChange = { viewModel.updateRouterIp(it) },
                         label = { Text(t("Router IP")) },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        isError = uiState.routerIpError != null,
+                        supportingText = uiState.routerIpError?.let { { Text(it) } }
                     )
                 }
             }
@@ -250,6 +258,59 @@ fun SettingsScreen(
 
                     if (uiState.monitoringEnabled) {
                         Spacer(modifier = Modifier.height(16.dp))
+
+                        if (!uiState.rememberMe) {
+                            Text(
+                                text = t("Background monitoring needs Remember Credentials enabled so the worker can sign in."),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    t("Check Interval"),
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    t("How often router status is polled in the background"),
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Box {
+                                TextButton(onClick = { intervalExpanded = true }) {
+                                    Text(
+                                        "${uiState.monitorIntervalMinutes} min",
+                                        color = ArcherTeal,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = intervalExpanded,
+                                    onDismissRequest = { intervalExpanded = false }
+                                ) {
+                                    listOf(15, 30, 60).forEach { minutes ->
+                                        DropdownMenuItem(
+                                            text = { Text("$minutes min") },
+                                            onClick = {
+                                                viewModel.updateMonitorIntervalMinutes(minutes)
+                                                intervalExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         Text(
                             text = t("Notification Triggers"),

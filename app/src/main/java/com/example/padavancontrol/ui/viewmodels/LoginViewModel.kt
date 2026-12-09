@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.padavancontrol.data.CredentialStore
 import com.example.padavancontrol.data.PadavanRepository
 import com.example.padavancontrol.discovery.RouterDiscoveryService
+import com.example.padavancontrol.network.RouterAddressValidator
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -117,10 +118,8 @@ class LoginViewModel(
             return
         }
         
-        // Strict validation: Allow IPv4, IPv6, or valid hostnames (with optional port)
-        val ipRegex = Regex("^([a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}(:\\d{1,5})?$|^\\d{1,3}(\\.\\d{1,3}){3}(:\\d{1,5})?$|^\\[?[a-fA-F0-9:]+]?(:\\d{1,5})?$")
-        val cleanIp = state.ipAddress.removePrefix("http://").removePrefix("https://").trimEnd('/')
-        if (!cleanIp.matches(ipRegex) && cleanIp != "localhost") {
+        // Strict validation: IPv4, IPv6, or valid hostnames with an optional port.
+        if (RouterAddressValidator.normalize(state.ipAddress) == null) {
             _uiState.update { it.copy(errorMessage = "Invalid IP Address or Hostname format") }
             return
         }
@@ -277,6 +276,10 @@ class LoginViewModel(
     fun testManualIp(ip: String) {
         if (ip.isEmpty()) {
             _uiState.update { it.copy(errorMessage = "IP Address is required") }
+            return
+        }
+        if (RouterAddressValidator.normalize(ip) == null) {
+            _uiState.update { it.copy(errorMessage = "Invalid IP Address or Hostname format") }
             return
         }
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }

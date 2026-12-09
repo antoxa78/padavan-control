@@ -64,6 +64,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,9 +85,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.padavancontrol.data.models.AdminConfig
 import com.example.padavancontrol.theme.ArcherTeal
 import com.example.padavancontrol.theme.ArcherWarning
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okio.BufferedSink
+import okio.source
+import java.io.File
+import java.io.IOException
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -162,12 +172,12 @@ fun AdvancedAdminScreen(
     var mtdRwfsMountExpanded by remember { mutableStateOf(false) }
 
     // Backup & Upgrade file selectors
-    var selectedFirmwareUri by remember { mutableStateOf<Uri?>(null) }
-    var selectedFirmwareName by remember { mutableStateOf("") }
-    var selectedSettingsUri by remember { mutableStateOf<Uri?>(null) }
-    var selectedSettingsName by remember { mutableStateOf("") }
-    var selectedStorageUri by remember { mutableStateOf<Uri?>(null) }
-    var selectedStorageName by remember { mutableStateOf("") }
+    var selectedFirmwareUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var selectedFirmwareName by rememberSaveable { mutableStateOf("") }
+    var selectedSettingsUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var selectedSettingsName by rememberSaveable { mutableStateOf("") }
+    var selectedStorageUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var selectedStorageName by rememberSaveable { mutableStateOf("") }
 
     var isUploading by remember { mutableStateOf(false) }
     var uploadProgress by remember { mutableFloatStateOf(0f) }
@@ -340,12 +350,21 @@ fun AdvancedAdminScreen(
     fun checkFirmwareUpgrade() {
         isCheckingUpgrade = true
         coroutineScope.launch {
-            val checkRes = repository.executeCommand("ping -c 2 -W 3 github.com")
+            val checkRes = repository.executeCommand(
+                "ping -c 2 -W 3 github.com",
+                waitForCompletion = true
+            )
             isCheckingUpgrade = false
-            if (checkRes.contains("100% packet loss") || checkRes.contains("bad address") || checkRes.contains("Error")) {
+            val reachable = checkRes.contains("bytes from") ||
+                checkRes.contains("0% packet loss")
+            if (!reachable) {
                 Toast.makeText(context, "No internet access to retrieve updates.", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(context, "Your firmware version ${uiState.config.firmwareVersion} is completely up to date! ✅", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    context,
+                    "Internet connection verified. Installed firmware: ${uiState.config.firmwareVersion}. Check the Padavan project site for newer builds.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -1511,7 +1530,7 @@ fun AdvancedAdminScreen(
                                         if (isCheckingUpgrade) {
                                             CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                         } else {
-                                            Text("Check for Online Upgrades 🔄")
+                                            Text("Test Internet Connection")
                                         }
                                     }
                                 }
@@ -1546,10 +1565,14 @@ fun AdvancedAdminScreen(
                                     val body = repository.downloadSettingsBackup(modelName)
                                     if (body != null) {
                                         try {
-                                            val bytes = body.bytes()
-                                            val downloadsDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
-                                            val file = java.io.File(downloadsDir, "Settings_${modelName}.CFG")
-                                            file.writeBytes(bytes)
+                                            val file = withContext(Dispatchers.IO) {
+                                                val bytes = body.bytes()
+                                                val downloadsDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+                                                    ?: context.filesDir
+                                                val target = java.io.File(downloadsDir, "Settings_${modelName}.CFG")
+                                                target.writeBytes(bytes)
+                                                target
+                                            }
                                             Toast.makeText(context, "Settings backup saved: ${file.absolutePath}", Toast.LENGTH_LONG).show()
                                         } catch (e: Exception) {
                                             Toast.makeText(context, "Failed to save file: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -1589,10 +1612,14 @@ fun AdvancedAdminScreen(
                                     val body = repository.downloadStorageBackup(modelName)
                                     if (body != null) {
                                         try {
-                                            val bytes = body.bytes()
-                                            val downloadsDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
-                                            val file = java.io.File(downloadsDir, "Storage_${modelName}.TBZ")
-                                            file.writeBytes(bytes)
+                                            val file = withContext(Dispatchers.IO) {
+                                                val bytes = body.bytes()
+                                                val downloadsDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+                                                    ?: context.filesDir
+                                                val target = java.io.File(downloadsDir, "Storage_${modelName}.TBZ")
+                                                target.writeBytes(bytes)
+                                                target
+                                            }
                                             Toast.makeText(context, "Storage backup saved: ${file.absolutePath}", Toast.LENGTH_LONG).show()
                                         } catch (e: Exception) {
                                             Toast.makeText(context, "Failed to save file: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -2217,20 +2244,98 @@ fun getFileNameHelper(context: android.content.Context, uri: android.net.Uri): S
     return result
 }
 
-fun uriToMultipartBodyPartHelper(context: android.content.Context, uri: android.net.Uri, partName: String): okhttp3.MultipartBody.Part? {
+suspend fun uriToMultipartBodyPartHelper(
+    context: android.content.Context,
+    uri: android.net.Uri,
+    partName: String
+): MultipartBody.Part? {
+    return withContext(Dispatchers.IO) {
+        try {
+            val appContext = context.applicationContext
+            val filename = getFileNameHelper(appContext, uri) ?: "upload.bin"
+            val length = contentLengthOf(appContext, uri)
+
+            val requestBody: RequestBody = if (length > 0) {
+                // Stream the content instead of buffering a whole firmware or
+                // storage archive in memory.
+                object : RequestBody() {
+                    override fun contentType() = "application/octet-stream".toMediaTypeOrNull()
+
+                    override fun contentLength() = length
+
+                    override fun writeTo(sink: BufferedSink) {
+                        val input = appContext.contentResolver.openInputStream(uri)
+                            ?: throw IOException("Unable to open $uri")
+                        input.use { sink.writeAll(it.source()) }
+                    }
+                }
+            } else {
+                // Unknown size: spool to a cache file so the multipart body has
+                // a known Content-Length. Padavan's CGI does not reliably
+                // accept chunked uploads.
+                val temp = File.createTempFile("padavan_upload_", ".bin", appContext.cacheDir)
+                try {
+                    val input = appContext.contentResolver.openInputStream(uri)
+                        ?: run {
+                            temp.delete()
+                            return@withContext null
+                        }
+                    input.use { source ->
+                        temp.outputStream().use { target -> source.copyTo(target) }
+                    }
+                } catch (e: Exception) {
+                    temp.delete()
+                    throw e
+                }
+
+                val fileBody = temp.asRequestBody("application/octet-stream".toMediaTypeOrNull())
+                object : RequestBody() {
+                    override fun contentType() = fileBody.contentType()
+
+                    override fun contentLength() = temp.length()
+
+                    override fun writeTo(sink: BufferedSink) {
+                        try {
+                            fileBody.writeTo(sink)
+                        } finally {
+                            temp.delete()
+                        }
+                    }
+                }
+            }
+
+            MultipartBody.Part.createFormData(partName, filename, requestBody)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+}
+
+private fun contentLengthOf(context: android.content.Context, uri: android.net.Uri): Long {
     return try {
-        val inputStream = context.contentResolver.openInputStream(uri) ?: return null
-        val bytes = inputStream.readBytes()
-        inputStream.close()
-        val filename = getFileNameHelper(context, uri) ?: "upload.bin"
-        val requestBody = okhttp3.RequestBody.create(
-            "application/octet-stream".toMediaTypeOrNull(),
-            bytes
-        )
-        okhttp3.MultipartBody.Part.createFormData(partName, filename, requestBody)
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
+            descriptor.length.takeIf { it > 0 }
+        } ?: context.contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.SIZE),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                if (index >= 0 && !cursor.isNull(index)) {
+                    cursor.getLong(index).takeIf { it > 0 }
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+        } ?: -1L
     } catch (e: Exception) {
-        e.printStackTrace()
-        null
+        -1L
     }
 }
 

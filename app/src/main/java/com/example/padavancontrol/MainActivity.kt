@@ -13,13 +13,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.work.Constraints
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import com.example.padavancontrol.monitoring.RouterMonitorWorker
+import androidx.lifecycle.lifecycleScope
+import com.example.padavancontrol.data.SettingsDataStore
+import com.example.padavancontrol.monitoring.RouterMonitoringScheduler
 import com.example.padavancontrol.theme.PadavanControlTheme
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.launch
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,7 +36,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         requestNotificationPermission()
-        scheduleBackgroundMonitoring()
+        observeMonitoringPreferences()
 
         enableEdgeToEdge()
         setContent {
@@ -57,20 +58,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun scheduleBackgroundMonitoring() {
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
-
-        val workRequest = PeriodicWorkRequestBuilder<RouterMonitorWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(constraints)
-            .build()
-
-        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
-            "PadavanRouterMonitor",
-            androidx.work.ExistingPeriodicWorkPolicy.KEEP,
-            workRequest
-        )
+    /**
+     * Applies the user's monitoring preferences to WorkManager. Collecting the
+     * preferences (instead of scheduling a fixed 15-minute job once) makes the
+     * enable switch and interval take effect immediately and cancels the job
+     * when monitoring is turned off.
+     */
+    private fun observeMonitoringPreferences() {
+        val settingsDataStore = SettingsDataStore(applicationContext)
+        lifecycleScope.launch {
+            settingsDataStore.getMonitoringPreferences()
+                .retryWhen { _, attempt ->
+                    delay(1_000L * (attempt + 1).coerceAtMost(60L))
+                    true
+                }
+                .distinctUntilChanged()
+                .collect { preferences ->
+                    RouterMonitoringScheduler.apply(applicationContext, preferences)
+                }
+        }
     }
 
     private fun requestNotificationPermission() {

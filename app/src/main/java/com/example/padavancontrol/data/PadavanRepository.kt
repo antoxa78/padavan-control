@@ -52,7 +52,7 @@ interface PadavanRepository {
     fun getLanLinks(): Flow<Result<List<PortLink>>>
     fun getSystemLogs(): Flow<Result<String>>
     suspend fun clearSystemLogs(): Boolean
-    suspend fun executeCommand(cmd: String): String
+    suspend fun executeCommand(cmd: String, waitForCompletion: Boolean = false): String
     suspend fun commitFlash(): Boolean
     suspend fun rebootRouter(): Boolean
     suspend fun shutdownRouter(): Boolean
@@ -529,22 +529,57 @@ class DefaultPadavanRepository(
         }
     }
 
-    override suspend fun executeCommand(cmd: String): String {
+    override suspend fun executeCommand(cmd: String, waitForCompletion: Boolean): String {
         return try {
+            // Commands that need their output append a shell completion marker
+            // so the client can tell when the command has actually finished
+            // instead of guessing with a fixed delay.
+            val completionMarker = "__PADAVAN_CMD_DONE__"
+            val commandToRun = if (waitForCompletion) "$cmd; echo $completionMarker" else cmd
+
             // Post command to applying queue
-            val applyResponse = getService().executeCommand(systemCmd = cmd)
+            val applyResponse = getService().executeCommand(systemCmd = commandToRun)
             if (!applyResponse.isSuccessful) return "Error sending command: ${applyResponse.code()}"
-            
-            // Wait for C exec to output into file
-            delay(500)
-            
-            // Fetch contents
-            val response = getService().getConsoleResponse()
-            if (response.isSuccessful) {
-                response.body()?.trim() ?: "No output returned"
-            } else {
-                "Error reading command output: ${response.code()}"
+
+            if (!waitForCompletion) {
+                // Fire-and-forget actions (service restarts) only need the
+                // command to be queued.
+                delay(500)
+                val response = getService().getConsoleResponse()
+                return if (response.isSuccessful) {
+                    response.body()?.trim() ?: "No output returned"
+                } else {
+                    "Error reading command output: ${response.code()}"
+                }
             }
+
+            // Padavan writes command output incrementally to
+            // console_response.asp. Poll until the completion marker appears
+            // so slow commands such as `ping -c 3` are not cut off.
+            var lastOutput = ""
+            val deadline = System.currentTimeMillis() + 30_000L
+            while (System.currentTimeMillis() < deadline) {
+                delay(500)
+                val response = getService().getConsoleResponse()
+                if (!response.isSuccessful) {
+                    return if (lastOutput.isNotEmpty()) {
+                        lastOutput
+                    } else {
+                        "Error reading command output: ${response.code()}"
+                    }
+                }
+                lastOutput = response.body().orEmpty()
+                if (lastOutput.contains(completionMarker)) {
+                    return lastOutput
+                        .substringBefore(completionMarker)
+                        .trim()
+                        .ifEmpty { "No output returned" }
+                }
+            }
+            lastOutput
+                .replace(completionMarker, "")
+                .trim()
+                .ifEmpty { "No output returned" }
         } catch (e: Exception) {
             "Exception during command execution: ${e.message}"
         }

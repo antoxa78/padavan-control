@@ -47,7 +47,7 @@ class ShellConsoleViewModel(
         }
 
         viewModelScope.launch {
-            val response = repository.executeCommand(trimmed)
+            val response = repository.executeCommand(trimmed, waitForCompletion = true)
             _uiState.update {
                 it.copy(
                     isExecuting = false,

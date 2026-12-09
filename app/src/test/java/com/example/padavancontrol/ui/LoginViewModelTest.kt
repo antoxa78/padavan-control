@@ -150,7 +150,7 @@ class LoginViewModelTest {
     @Test
     fun testLogin_withInvalidIp_setsError() {
         val viewModel = LoginViewModel(repository, credentialStore)
-        viewModel.updateIpAddress("invalid-ip-string")
+        viewModel.updateIpAddress("999.999.999.999")
         viewModel.login()
         assertEquals("Invalid IP Address or Hostname format", viewModel.uiState.value.errorMessage)
     }
