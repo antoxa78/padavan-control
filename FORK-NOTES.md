@@ -17,6 +17,7 @@ Source copied from the patched fork:
 - DNS/DoH changes are reverted from the router when a save fails, monitoring retries now wait for the configured interval, discovery still probes HTTPS for hosts that did not answer HTTP when the HTTP results are only weak Basic-auth matches, and firmware/backup uploads stream instead of reading the whole file into memory.
 - Low-priority cleanup: breadcrumbs are localized, notification taps open the app, admin file selections survive rotation, DataStore read errors are retried, DNS domain input is validated, DHCP pool ordering is checked, and IPv4-mapped IPv6 addresses are accepted.
 - Hardware Info now shows Ethernet ports again by requesting each port through `status_eth_mib.asp?port_id=N` and taking the port count/link state from `status_lanlink.asp`. The Hardware tab also uses a router icon instead of the refresh icon.
+- Ethernet Switch Controls now merges the live link state from `status_lanlink.asp` and follows the board's real port count, so it no longer shows every port as “No link” or a phantom LAN4.
 
 ## Unreleased review fixes
 

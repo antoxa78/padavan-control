@@ -855,7 +855,31 @@ class DefaultPadavanRepository(
         try {
             val response = getService().getPageContent(page)
             if (response.isSuccessful && response.body() != null) {
-                val config = PadavanResponseParser.parseLanConfig(response.body()!!, cachedLan)
+                var config = PadavanResponseParser.parseLanConfig(response.body()!!, cachedLan)
+                if (page.contains("Switch", ignoreCase = true)) {
+                    // The switch page only stores the speed/flow selections.
+                    // Live link state comes from status_lanlink.asp, which the
+                    // stock page also polls separately.
+                    try {
+                        val linksResponse = getService().getLanLinkStatus()
+                        if (linksResponse.isSuccessful) {
+                            val links = PadavanResponseParser.parseLanLinks(
+                                linksResponse.body().orEmpty(),
+                                includeDefaultPorts = false
+                            )
+                            if (links.isNotEmpty()) {
+                                config = config.copy(
+                                    portsConfig = PadavanResponseParser.mergeSwitchPortLinks(
+                                        config.portsConfig,
+                                        links
+                                    )
+                                )
+                            }
+                        }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
                 cachedLan = config
                 emit(Result.success(config))
             } else {
@@ -2272,7 +2296,10 @@ class DefaultPadavanRepository(
                 // link speeds. status_eth_mib.asp returns only one port per
                 // request and needs ?port_id=N (0 = WAN, 1+ = LAN).
                 val links = if (linksRes.isSuccessful) {
-                    PadavanResponseParser.parseLanLinks(linksRes.body().orEmpty())
+                    PadavanResponseParser.parseLanLinks(
+                        linksRes.body().orEmpty(),
+                        includeDefaultPorts = false
+                    )
                 } else {
                     emptyList()
                 }

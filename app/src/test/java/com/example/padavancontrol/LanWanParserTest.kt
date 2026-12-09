@@ -1,6 +1,8 @@
 package com.example.padavancontrol
 
 import com.example.padavancontrol.network.PadavanResponseParser
+import com.example.padavancontrol.data.models.PortLink
+import com.example.padavancontrol.data.models.SwitchPortConfig
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -209,6 +211,48 @@ class LanWanParserTest : ParserTestBase() {
         assertEquals(5, fivePorts.size)
         assertEquals("LAN 4", fivePorts[4].name)
         assertTrue(fivePorts.all { it.isConnected })
+
+        // Strict mode is used where the caller needs to distinguish a parsed
+        // link page from the generic five-port fallback.
+        assertTrue(
+            PadavanResponseParser.parseLanLinks("<html>not a link page</html>", includeDefaultPorts = false)
+                .isEmpty()
+        )
+    }
+
+    @Test
+    fun testMergeSwitchPortLinksUsesLiveStatus() {
+        val savedPorts = listOf(
+            SwitchPortConfig("WAN", flowControl = 1, speedDuplex = 2),
+            SwitchPortConfig("LAN1", flowControl = 0, speedDuplex = 0),
+            SwitchPortConfig("LAN2", flowControl = 2, speedDuplex = 15),
+            SwitchPortConfig("LAN3", flowControl = 0, speedDuplex = 0),
+            SwitchPortConfig("LAN4", flowControl = 0, speedDuplex = 0)
+        )
+        val liveLinks = listOf(
+            PortLink("WAN", "1000M", true),
+            PortLink("LAN 1", "100M", true),
+            PortLink("LAN 2", "No link", false),
+            PortLink("LAN 3", "10M", true)
+        )
+
+        val merged = PadavanResponseParser.mergeSwitchPortLinks(savedPorts, liveLinks)
+
+        // The live endpoint is authoritative for the board's port count, so
+        // the phantom LAN4 from the fixed default list is dropped.
+        assertEquals(4, merged.size)
+        assertEquals("WAN", merged[0].portName)
+        assertEquals("1000M", merged[0].linkState)
+        assertEquals(1, merged[0].flowControl)
+        assertEquals(2, merged[0].speedDuplex)
+        assertEquals("LAN1", merged[1].portName)
+        assertEquals("100M", merged[1].linkState)
+        assertEquals("LAN2", merged[2].portName)
+        assertEquals("No link", merged[2].linkState)
+        assertEquals(2, merged[2].flowControl)
+        assertEquals(15, merged[2].speedDuplex)
+        assertEquals("LAN3", merged[3].portName)
+        assertEquals("10M", merged[3].linkState)
     }
 
     @Test

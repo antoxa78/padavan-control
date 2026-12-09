@@ -3,6 +3,7 @@ package com.example.padavancontrol.network
 import com.example.padavancontrol.data.models.LanClient
 import com.example.padavancontrol.data.models.MibCounters
 import com.example.padavancontrol.data.models.PortLink
+import com.example.padavancontrol.data.models.SwitchPortConfig
 import com.example.padavancontrol.data.models.SystemStatus
 import com.example.padavancontrol.data.models.WanStatus
 import com.example.padavancontrol.data.models.WirelessConfig
@@ -534,7 +535,7 @@ object PadavanResponseParser {
         return stats
     }
 
-    fun parseLanLinks(html: String): List<PortLink> {
+    fun parseLanLinks(html: String, includeDefaultPorts: Boolean = true): List<PortLink> {
         val ports = mutableListOf<PortLink>()
         val speedMap = mutableMapOf<Int, String>()
         try {
@@ -557,7 +558,11 @@ object PadavanResponseParser {
         // fixed 5-port switch. Padavan emits one `if(idx==N)` branch per
         // physical port, so a 4-port RM-AC2100 correctly gets WAN + LAN1-3.
         val maxIndex = speedMap.keys.maxOrNull()
-        val portCount = if (maxIndex != null) (maxIndex + 1).coerceIn(2, 8) else 5
+        val portCount = when {
+            maxIndex != null -> (maxIndex + 1).coerceIn(2, 8)
+            includeDefaultPorts -> 5
+            else -> return emptyList()
+        }
         val portNames = (0 until portCount).map { index ->
             if (index == 0) "WAN" else "LAN $index"
         }
@@ -567,6 +572,30 @@ object PadavanResponseParser {
             ports.add(PortLink(portNames[i], speed, isConnected))
         }
         return ports
+    }
+
+    /**
+     * Combines the saved switch-port settings with the live link status from
+     * `status_lanlink.asp`. The switch page itself only contains the speed and
+     * flow-control selections; the actual "No link"/speed badge comes from the
+     * live status endpoint.
+     */
+    fun mergeSwitchPortLinks(
+        ports: List<SwitchPortConfig>,
+        links: List<PortLink>
+    ): List<SwitchPortConfig> {
+        if (links.isEmpty()) return ports
+        val existingByName = ports.associateBy { it.portName.replace(" ", "").uppercase() }
+        return links.map { link ->
+            val normalizedName = link.name.replace(" ", "")
+            val existing = existingByName[normalizedName.uppercase()]
+            SwitchPortConfig(
+                portName = existing?.portName ?: normalizedName,
+                flowControl = existing?.flowControl ?: 0,
+                speedDuplex = existing?.speedDuplex ?: 0,
+                linkState = link.speed
+            )
+        }
     }
 
     private fun isExactAttrNameMatch(html: String, idx: Int, nameLen: Int, prefix: String): Boolean {
