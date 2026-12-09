@@ -29,7 +29,7 @@ class HardwareInfoViewModel(
 
     private var pollingJob: Job? = null
     private var isPollingActive = false
-    private val pollingBackoff = PollingBackoff(baseDelayMs = 3000L)
+    private val pollingBackoff = PollingBackoff(baseDelayMs = 5000L)
 
     fun setPollingEnabled(enabled: Boolean) {
         if (enabled == isPollingActive) return

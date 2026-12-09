@@ -74,7 +74,7 @@ import com.example.padavancontrol.ui.viewmodels.AdvancedVpnViewModel
 import com.example.padavancontrol.ui.viewmodels.HardwareInfoViewModel
 import com.example.padavancontrol.ui.screens.HardwareInfoScreen
 import com.example.padavancontrol.data.t
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Router
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -273,7 +273,7 @@ fun MainNavigationContent(
                                 backStack.add(HardwareInfo)
                             }
                         },
-                        icon = { Icon(Icons.Filled.Refresh, contentDescription = t("Hardware")) },
+                        icon = { Icon(Icons.Filled.Router, contentDescription = t("Hardware")) },
                         label = { Text(t("Hardware")) }
                     )
                     NavigationBarItem(

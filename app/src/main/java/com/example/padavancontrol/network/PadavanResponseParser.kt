@@ -1,6 +1,7 @@
 package com.example.padavancontrol.network
 
 import com.example.padavancontrol.data.models.LanClient
+import com.example.padavancontrol.data.models.MibCounters
 import com.example.padavancontrol.data.models.PortLink
 import com.example.padavancontrol.data.models.SystemStatus
 import com.example.padavancontrol.data.models.WanStatus
@@ -2285,6 +2286,54 @@ object PadavanResponseParser {
             .replace("&#38;", "&")
             .replace("&#x26;", "&")
             .trim()
+    }
+
+    /**
+     * Parses the single-port output of `status_eth_mib.asp?port_id=N`.
+     * The firmware writes plain lines such as `TxGoodOctets : 123` without a
+     * port header, so the port name and link state come from
+     * `status_lanlink.asp` instead.
+     */
+    fun parseEthernetMibCounters(text: String): MibCounters {
+        fun read(name: String): Long {
+            val pattern = cachedPattern(
+                "(?m)^[ \\t]*${Regex.escape(name)}[ \\t]*:[ \\t]*(\\d+)"
+            )
+            return pattern.matcher(text).let {
+                if (it.find()) it.group(1)?.toLongOrNull() ?: 0L else 0L
+            }
+        }
+
+        return MibCounters(
+            txGoodOctets = read("TxGoodOctets"),
+            txUcastFrames = read("TxUcastFrames"),
+            txMcastFrames = read("TxMcastFrames"),
+            txBcastFrames = read("TxBcastFrames"),
+            txDropFrames = read("TxDropFrames"),
+            txPauseFrames = read("TxPauseFrames"),
+            txCollisions = read("TxCollisions"),
+            txCrcError = read("TxCRCError"),
+            rxGoodOctets = read("RxGoodOctets"),
+            rxUcastFrames = read("RxUcastFrames"),
+            rxMcastFrames = read("RxMcastFrames"),
+            rxBcastFrames = read("RxBcastFrames"),
+            rxDropFrames = read("RxDropFrames"),
+            rxPauseFrames = read("RxPauseFrames"),
+            rxFilterFrames = read("RxFilterFrames"),
+            rxCrcError = read("RxCRCError"),
+            // The firmware spells this "RxAligmentError"; accept the correct
+            // spelling too for other builds.
+            rxAlignmentError = read("RxAligmentError").takeIf { it != 0L }
+                ?: read("RxAlignmentError")
+        )
+    }
+
+    /** Extracts the "Port Link : ..." line from a single-port MIB page. */
+    fun parseEthernetPortLink(text: String): String {
+        val pattern = cachedPattern("(?m)^[ \\t]*Port Link[ \\t]*:[ \\t]*(.+?)[ \\t]*$")
+        return pattern.matcher(text).let {
+            if (it.find()) it.group(1) ?: "No Link" else "No Link"
+        }
     }
 
     fun parseEthernetPorts(html: String): List<com.example.padavancontrol.data.models.EthernetPortInfo> {

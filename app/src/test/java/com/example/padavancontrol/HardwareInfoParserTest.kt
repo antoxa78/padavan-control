@@ -103,6 +103,44 @@ TxGoodOctets			: 999
     }
 
     @Test
+    fun testParseSinglePortMibCounters() {
+        val mockMibHtml = """
+Port Link			: 1000 Mbps, Full Duplex, FC TX/RX
+
+MIB Counters
+----------------------------------------
+TxGoodOctets			: 123456
+TxUcastFrames			: 789
+TxMcastFrames			: 12
+TxBcastFrames			: 34
+TxDropFrames			: 0
+TxPauseFrames			: 0
+TxCollisions			: 0
+TxCRCError			: 0
+RxGoodOctets			: 654321
+RxUcastFrames			: 987
+RxMcastFrames			: 65
+RxBcastFrames			: 43
+RxDropFrames			: 0
+RxPauseFrames			: 0
+RxFilterFrames			: 0
+RxCRCError			: 0
+RxAligmentError			: 0
+        """.trimIndent()
+
+        val counters = PadavanResponseParser.parseEthernetMibCounters(mockMibHtml)
+        assertEquals("1000 Mbps, Full Duplex, FC TX/RX", PadavanResponseParser.parseEthernetPortLink(mockMibHtml))
+        assertEquals(123456L, counters.txGoodOctets)
+        assertEquals(789L, counters.txUcastFrames)
+        assertEquals(12L, counters.txMcastFrames)
+        assertEquals(34L, counters.txBcastFrames)
+        assertEquals(654321L, counters.rxGoodOctets)
+        assertEquals(987L, counters.rxUcastFrames)
+        assertEquals(65L, counters.rxMcastFrames)
+        assertEquals(43L, counters.rxBcastFrames)
+    }
+
+    @Test
     fun testParseWirelessStatus2g() {
         val mockText = """
 MAC (AP Main)	: 20:76:93:53:F0:AE

@@ -1,6 +1,8 @@
 package com.example.padavancontrol.data
 
 import com.example.padavancontrol.data.models.LanClient
+import com.example.padavancontrol.data.models.MibCounters
+import com.example.padavancontrol.data.models.EthernetPortInfo
 import com.example.padavancontrol.data.models.PortLink
 import com.example.padavancontrol.data.models.SystemStatus
 import com.example.padavancontrol.data.models.WanStatus
@@ -28,6 +30,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -2246,28 +2249,79 @@ class DefaultPadavanRepository(
         try {
             coroutineScope {
                 val service = getService()
-                val mibDeferred = async { service.getEthMibStatus() }
                 val w2gDeferred = async { service.getWirelessStatus2g() }
                 val w5gDeferred = async { service.getWirelessStatus5g() }
+                val linksDeferred = async { service.getLanLinkStatus() }
 
-                val mibRes = mibDeferred.await()
                 val w2gRes = w2gDeferred.await()
                 val w5gRes = w5gDeferred.await()
+                val linksRes = linksDeferred.await()
 
-                if (mibRes.isSuccessful && w2gRes.isSuccessful && w5gRes.isSuccessful) {
-                    val mibHtml = mibRes.body() ?: ""
-                    val w2gHtml = w2gRes.body() ?: ""
-                    val w5gHtml = w5gRes.body() ?: ""
-
-                    val ports = PadavanResponseParser.parseEthernetPorts(mibHtml)
-                    val w2gInfo = PadavanResponseParser.parseWirelessStatusPage(w2gHtml, "2.4G")
-                    val w5gInfo = PadavanResponseParser.parseWirelessStatusPage(w5gHtml, "5G")
-
-                    emit(Result.success(com.example.padavancontrol.data.models.HardwareInfoData(w2gInfo, w5gInfo, ports)))
-                } else {
-                    val errMsg = "Failed to fetch hardware status. MIB: ${mibRes.code()}, 2.4G: ${w2gRes.code()}, 5G: ${w5gRes.code()}"
-                    emit(Result.failure(IOException(errMsg)))
+                if (!w2gRes.isSuccessful || !w5gRes.isSuccessful) {
+                    emit(
+                        Result.failure(
+                            IOException(
+                                "Failed to fetch hardware status. 2.4G: ${w2gRes.code()}, 5G: ${w5gRes.code()}"
+                            )
+                        )
+                    )
+                    return@coroutineScope
                 }
+
+                // status_lanlink.asp knows the board's real port count and
+                // link speeds. status_eth_mib.asp returns only one port per
+                // request and needs ?port_id=N (0 = WAN, 1+ = LAN).
+                val links = if (linksRes.isSuccessful) {
+                    PadavanResponseParser.parseLanLinks(linksRes.body().orEmpty())
+                } else {
+                    emptyList()
+                }
+
+                val ports = if (links.isNotEmpty()) {
+                    val countersByPort = links.mapIndexed { index, _ ->
+                        async {
+                            // Disconnected ports can still have accumulated MIB
+                            // counters; Padavan returns them when queried.
+                            val mibRes = service.getEthMibStatus(index)
+                            val counters = if (mibRes.isSuccessful) {
+                                PadavanResponseParser.parseEthernetMibCounters(
+                                    mibRes.body().orEmpty()
+                                )
+                            } else {
+                                MibCounters()
+                            }
+                            index to counters
+                        }
+                    }.awaitAll().toMap()
+
+                    links.mapIndexed { index, link ->
+                        EthernetPortInfo(
+                            portName = link.name,
+                            portLink = link.speed,
+                            mibCounters = countersByPort[index] ?: MibCounters()
+                        )
+                    }
+                } else {
+                    // Older/unsupported link page: still show the WAN port.
+                    val mibRes = service.getEthMibStatus(0)
+                    if (mibRes.isSuccessful) {
+                        val body = mibRes.body().orEmpty()
+                        listOf(
+                            EthernetPortInfo(
+                                portName = "WAN",
+                                portLink = PadavanResponseParser.parseEthernetPortLink(body),
+                                mibCounters = PadavanResponseParser.parseEthernetMibCounters(body)
+                            )
+                        )
+                    } else {
+                        emptyList()
+                    }
+                }
+
+                val w2gInfo = PadavanResponseParser.parseWirelessStatusPage(w2gRes.body().orEmpty(), "2.4G")
+                val w5gInfo = PadavanResponseParser.parseWirelessStatusPage(w5gRes.body().orEmpty(), "5G")
+
+                emit(Result.success(com.example.padavancontrol.data.models.HardwareInfoData(w2gInfo, w5gInfo, ports)))
             }
         } catch (e: Exception) {
             emit(Result.failure(e))

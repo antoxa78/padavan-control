@@ -38,7 +38,7 @@ interface PadavanApiService {
     suspend fun getLanLinkStatus(): Response<String>
 
     @GET("status_eth_mib.asp")
-    suspend fun getEthMibStatus(): Response<String>
+    suspend fun getEthMibStatus(@Query("port_id") portId: Int): Response<String>
 
     @GET("Main_WStatus2g_Content.asp")
     suspend fun getWirelessStatus2g(): Response<String>
