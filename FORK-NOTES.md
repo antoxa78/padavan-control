@@ -6,6 +6,14 @@ Source copied from the patched fork:
 - Original release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.3-fixes
 - New signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.7-fixes
 
+## Unreleased UI polish
+
+- Added a branded startup screen using the supplied router artwork, recoloured to the app's ArcherTeal/dark palette, with a fade-in and teal loading indicator.
+- Android 12+ system splash now uses the matching dark teal background and app icon; status/navigation icons stay light over the splash.
+- Splash transitions into the app with a short crossfade.
+- Login header now uses a router icon instead of a globe emoji; “Wi-Fi” wording and centered error text were cleaned up, and the duplicate no-router message was removed.
+- Removed unused placeholder screen, navigation key, data models, DataStore helpers, legacy Ethernet parser, and dead `LanConfig` field; the splash artwork is stored as compressed WebP.
+
 ## 1.2.7-fixes
 
 **Signing change:** this release is signed with the global release key (`CN=Anton B`), not the `CN=Padavan Control` key used by 1.2.6 and older. Android will refuse to install it over 1.2.6 without uninstalling the old app, which clears saved settings and credentials.

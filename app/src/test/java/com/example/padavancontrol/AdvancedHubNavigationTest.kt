@@ -9,7 +9,6 @@ class AdvancedHubNavigationTest : ParserTestBase() {
     @Test
     fun testAdvancedNavigationKeysDistinct() {
         val keys = listOf(
-            AdvancedHub,
             Wifi2gGeneral, Wifi2gGuest, Wifi2gBridge, Wifi2gMacFilter, Wifi2gRadius, Wifi2gProfessional,
             Wifi5gGeneral, Wifi5gGuest, Wifi5gBridge, Wifi5gMacFilter, Wifi5gRadius, Wifi5gProfessional,
             LanIp, LanDhcp, LanRoute, LanIptv, LanSwitch, LanWol,
@@ -20,9 +19,9 @@ class AdvancedHubNavigationTest : ParserTestBase() {
             CustomScripts, CustomDetector
         )
 
-        // Verify all 43 navigation keys are defined and unique
-        assertEquals(43, keys.size)
-        assertEquals(43, keys.distinct().size)
+        // Verify all 42 navigation keys are defined and unique
+        assertEquals(42, keys.size)
+        assertEquals(42, keys.distinct().size)
     }
 
     @Test

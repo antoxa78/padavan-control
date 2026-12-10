@@ -27,44 +27,10 @@ data class MonitoringPreferences(
 )
 
 /**
- * Centralized DataStore wrapper for persisting user navigation state,
- * form drafts, monitoring preferences, and last-known router state
- * for background event detection.
+ * Centralized DataStore wrapper for app settings, background-monitoring
+ * preferences, and last-known router state used for event detection.
  */
 class SettingsDataStore(private val applicationContext: Context) {
-
-    // ─── Per-Category Last-Visited Section ─────────────────────────
-
-    private fun lastSectionKey(category: String) =
-        stringPreferencesKey("last_section_$category")
-
-    /** Save the last-visited section within an Advanced category. */
-    suspend fun saveLastSection(category: String, section: String) {
-        applicationContext.dataStore.edit { prefs ->
-            prefs[lastSectionKey(category)] = section
-        }
-    }
-
-    /** Observe the last-visited section for a given category. */
-    fun getLastSection(category: String): Flow<String?> =
-        applicationContext.dataStore.data.map { prefs ->
-            prefs[lastSectionKey(category)]
-        }
-
-    // ─── Advanced Hub Expansion State ──────────────────────────────
-
-    private val hubExpandedCategoriesKey = stringSetPreferencesKey("hub_expanded_categories")
-
-    suspend fun saveHubExpansionState(expandedCategories: Set<String>) {
-        applicationContext.dataStore.edit { prefs ->
-            prefs[hubExpandedCategoriesKey] = expandedCategories
-        }
-    }
-
-    fun getHubExpansionState(): Flow<Set<String>> =
-        applicationContext.dataStore.data.map { prefs ->
-            prefs[hubExpandedCategoriesKey] ?: emptySet()
-        }
 
     // ─── Background Monitoring Preferences ─────────────────────────
 
@@ -88,16 +54,10 @@ class SettingsDataStore(private val applicationContext: Context) {
         }
     }
 
-    fun getMonitorIntervalMinutes(): Flow<Int> =
-        applicationContext.dataStore.data.map { prefs ->
-            prefs[monitorIntervalMinutesKey] ?: 15
-        }
-
     // ─── Last-Known Router State (for change detection) ────────────
 
     private val lastKnownWanIpKey = stringPreferencesKey("last_known_wan_ip")
     private val lastKnownDeviceMacsKey = stringSetPreferencesKey("last_known_device_macs")
-    private val lastKnownDeviceCountKey = intPreferencesKey("last_known_device_count")
     private val lastKnownOnlineKey = booleanPreferencesKey("last_known_online")
 
     suspend fun saveLastKnownOnline(online: Boolean) {
@@ -125,18 +85,12 @@ class SettingsDataStore(private val applicationContext: Context) {
     suspend fun saveLastKnownDeviceMacs(macs: Set<String>) {
         applicationContext.dataStore.edit { prefs ->
             prefs[lastKnownDeviceMacsKey] = macs
-            prefs[lastKnownDeviceCountKey] = macs.size
         }
     }
 
     fun getLastKnownDeviceMacs(): Flow<Set<String>> =
         applicationContext.dataStore.data.map { prefs ->
             prefs[lastKnownDeviceMacsKey] ?: emptySet()
-        }
-
-    fun getLastKnownDeviceCount(): Flow<Int> =
-        applicationContext.dataStore.data.map { prefs ->
-            prefs[lastKnownDeviceCountKey] ?: 0
         }
 
     // ─── Notification Preferences ──────────────────────────────────

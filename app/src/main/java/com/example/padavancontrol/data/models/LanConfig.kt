@@ -65,7 +65,6 @@ data class LanConfig(
     val rtIgmpSnEnable: Int = 1,
     val wlIgmpSnEnable: Int = 1,
     val controlrateBroadcast: Int = 0,
-    val mrUnsafe: Boolean = false,
     
     // Static Routes
     val useDhcpRoutes: Boolean = false,

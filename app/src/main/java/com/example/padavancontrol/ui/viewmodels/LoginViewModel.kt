@@ -263,9 +263,9 @@ class LoginViewModel(
                         scanStatusMessage = if (discovered.isNotEmpty()) {
                             "Scan complete. Found ${discovered.size} router(s)."
                         } else {
-                            "No router detected on this Wi-Fi."
+                            null
                         },
-                        errorMessage = if (discovered.isEmpty()) "No router detected on this Wi-Fi. Please enter IP manually." else null
+                        errorMessage = if (discovered.isEmpty()) "No router detected. Please enter the IP manually." else null
                     )
                 }
             } catch (e: Exception) {

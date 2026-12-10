@@ -48,7 +48,6 @@ class SettingsViewModelTest {
         whenever(credentialStore.getPassword()).thenReturn("password")
 
         whenever(settingsDataStore.isMonitoringEnabled()).thenReturn(flowOf(false))
-        whenever(settingsDataStore.getMonitorIntervalMinutes()).thenReturn(flowOf(15))
         whenever(settingsDataStore.isNotifyWanDisconnect()).thenReturn(flowOf(true))
         whenever(settingsDataStore.isNotifyNewDevice()).thenReturn(flowOf(true))
         whenever(settingsDataStore.isNotifyHighTemp()).thenReturn(flowOf(true))

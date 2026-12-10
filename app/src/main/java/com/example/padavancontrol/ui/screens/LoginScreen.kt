@@ -12,6 +12,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.padavancontrol.data.t
 import com.example.padavancontrol.network.LocalNetworkAccess
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -169,9 +176,11 @@ fun LoginScreen(
                     .background(ArcherTeal.copy(alpha = 0.1f), RoundedCornerShape(24.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "🌐",
-                    fontSize = 40.sp
+                Icon(
+                    imageVector = Icons.Filled.Router,
+                    contentDescription = null,
+                    tint = ArcherTeal,
+                    modifier = Modifier.size(42.dp)
                 )
             }
 
@@ -245,140 +254,288 @@ fun LoginScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                     }
 
-                    when (uiState.currentStep) {
-                        LoginStep.SCANNING -> {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                RadarScannerAnimation(
-                                    modifier = Modifier.size(140.dp),
-                                    scannerColor = ArcherTeal
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    text = t("Wifi Scanning"),
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = uiState.scanStatusMessage ?: t("Initializing router discovery..."),
-                                    fontSize = 13.sp,
-                                    color = ArcherTeal,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                
-                                // Clickable discovered routers list
-                                if (uiState.discoveredRouters.isNotEmpty()) {
+                    AnimatedContent(
+                        targetState = uiState.currentStep,
+                        transitionSpec = {
+                            fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                        },
+                        label = "loginStep"
+                    ) { step ->
+                        when (step) {
+                            LoginStep.SCANNING -> {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    RadarScannerAnimation(
+                                        modifier = Modifier.size(140.dp),
+                                        scannerColor = ArcherTeal
+                                    )
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Text(
-                                        text = t("Tap a router to connect:"),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.align(Alignment.Start)
+                                        text = t("Wi-Fi Scan"),
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    uiState.discoveredRouters.forEach { ip ->
-                                        Card(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 4.dp)
-                                                .clickable { viewModel.selectRouter(ip) },
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = CardDefaults.cardColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                                            ),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, ArcherTeal.copy(alpha = 0.3f))
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                                verticalAlignment = Alignment.CenterVertically
+                                    (uiState.scanStatusMessage ?: if (uiState.isScanning) {
+                                        t("Initializing router discovery...")
+                                    } else {
+                                        null
+                                    })?.let { status ->
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = status,
+                                            fontSize = 13.sp,
+                                            color = ArcherTeal,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+
+                                    // Clickable discovered routers list
+                                    if (uiState.discoveredRouters.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                        Text(
+                                            text = t("Tap a router to connect:"),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.align(Alignment.Start)
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        uiState.discoveredRouters.forEach { ip ->
+                                            Card(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp)
+                                                    .clickable { viewModel.selectRouter(ip) },
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = CardDefaults.cardColors(
+                                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                                ),
+                                                border = androidx.compose.foundation.BorderStroke(1.dp, ArcherTeal.copy(alpha = 0.3f))
                                             ) {
-                                                Text("📡", fontSize = 24.sp)
-                                                Spacer(modifier = Modifier.width(12.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = t("Router"),
-                                                        fontSize = 14.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurface
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Router,
+                                                        contentDescription = null,
+                                                        tint = ArcherTeal,
+                                                        modifier = Modifier.size(24.dp)
                                                     )
-                                                    Text(
-                                                        text = ip,
-                                                        fontSize = 12.sp,
-                                                        color = ArcherTeal,
-                                                        fontWeight = FontWeight.Medium
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = t("Router"),
+                                                            fontSize = 14.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        Text(
+                                                            text = ip,
+                                                            fontSize = 12.sp,
+                                                            color = ArcherTeal,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                    }
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                        contentDescription = t("Select"),
+                                                        tint = ArcherTeal
                                                     )
                                                 }
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                    contentDescription = t("Select"),
-                                                    tint = ArcherTeal
+                                            }
+                                        }
+                                    }
+
+                                    uiState.errorMessage?.let { error ->
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        Text(
+                                            text = error,
+                                            color = MaterialTheme.colorScheme.error,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(24.dp))
+                                    TextButton(onClick = { viewModel.updateStep(LoginStep.MANUAL_IP) }) {
+                                        Text(t("Set IP Manually"), color = ArcherTeal, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            LoginStep.MANUAL_IP -> {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = t("Router IP Address"),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    OutlinedTextField(
+                                        value = uiState.ipAddress,
+                                        onValueChange = { viewModel.updateIpAddress(it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        placeholder = { Text("192.168.2.2") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                                    )
+
+                                    uiState.errorMessage?.let { error ->
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = error,
+                                            color = MaterialTheme.colorScheme.error,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(20.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(onClick = { viewModel.updateStep(LoginStep.SCANNING) }) {
+                                            Text(t("Scan Network"), color = ArcherTeal)
+                                        }
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        Button(
+                                            onClick = { requestLocalNetworkThen { viewModel.testManualIp(uiState.ipAddress) } },
+                                            colors = ButtonDefaults.buttonColors(containerColor = ArcherTeal),
+                                            shape = RoundedCornerShape(12.dp),
+                                            enabled = !uiState.isLoading
+                                        ) {
+                                            if (uiState.isLoading) {
+                                                CircularProgressIndicator(
+                                                    color = Color.White,
+                                                    modifier = Modifier.size(18.dp)
                                                 )
+                                            } else {
+                                                Text(t("NEXT"), color = Color.White, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
                                 }
-
-                                uiState.errorMessage?.let { error ->
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Text(
-                                        text = error,
-                                        color = MaterialTheme.colorScheme.error,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(24.dp))
-                                TextButton(onClick = { viewModel.updateStep(LoginStep.MANUAL_IP) }) {
-                                    Text(t("Set IP Manually"), color = ArcherTeal, fontWeight = FontWeight.Bold)
-                                }
                             }
-                        }
-                        LoginStep.MANUAL_IP -> {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = t("Router IP Address"),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                OutlinedTextField(
-                                    value = uiState.ipAddress,
-                                    onValueChange = { viewModel.updateIpAddress(it) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = { Text("192.168.2.2") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
-                                )
-
-                                uiState.errorMessage?.let { error ->
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = error,
-                                        color = MaterialTheme.colorScheme.error,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(20.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    TextButton(onClick = { viewModel.updateStep(LoginStep.SCANNING) }) {
-                                        Text(t("Scan Network"), color = ArcherTeal)
+                            LoginStep.CREDENTIALS -> {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = t("Router IP Address"),
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = uiState.ipAddress.ifBlank { t("Not selected") },
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = ArcherTeal
+                                            )
+                                        }
+                                        TextButton(onClick = { viewModel.updateStep(LoginStep.MANUAL_IP) }) {
+                                            Text(
+                                                text = t("Set IP Manually"),
+                                                color = ArcherTeal,
+                                                fontSize = 12.sp
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.weight(1f))
+
+                                    Spacer(modifier = Modifier.height(16.dp))
+
+                                    Text(
+                                        text = t("Username"),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    OutlinedTextField(
+                                        value = uiState.username,
+                                        onValueChange = { viewModel.updateUsername(it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.Person,
+                                                contentDescription = null,
+                                                tint = ArcherTeal
+                                            )
+                                        }
+                                    )
+
+                                    Spacer(modifier = Modifier.height(16.dp))
+
+                                    Text(
+                                        text = t("Password"),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    OutlinedTextField(
+                                        value = uiState.password,
+                                        onValueChange = { viewModel.updatePassword(it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        visualTransformation = if (uiState.passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.Lock,
+                                                contentDescription = null,
+                                                tint = ArcherTeal
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            TextButton(onClick = { viewModel.togglePasswordVisibility() }) {
+                                                Text(if (uiState.passwordVisible) t("HIDE") else t("SHOW"), color = ArcherTeal)
+                                            }
+                                        }
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = uiState.rememberMe,
+                                            onCheckedChange = { viewModel.updateRememberMe(it) },
+                                            colors = CheckboxDefaults.colors(checkedColor = ArcherTeal)
+                                        )
+                                        Text(
+                                            text = t("Remember Credentials"),
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+
+                                    uiState.errorMessage?.let {
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        Text(
+                                            text = it,
+                                            color = MaterialTheme.colorScheme.error,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(20.dp))
+
                                     Button(
-                                        onClick = { requestLocalNetworkThen { viewModel.testManualIp(uiState.ipAddress) } },
+                                        onClick = { requestLocalNetworkThen { viewModel.login() } },
+                                        modifier = Modifier.fillMaxWidth(),
                                         colors = ButtonDefaults.buttonColors(containerColor = ArcherTeal),
                                         shape = RoundedCornerShape(12.dp),
                                         enabled = !uiState.isLoading
@@ -386,142 +543,16 @@ fun LoginScreen(
                                         if (uiState.isLoading) {
                                             CircularProgressIndicator(
                                                 color = Color.White,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(24.dp)
                                             )
                                         } else {
-                                            Text(t("NEXT"), color = Color.White, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = t("CONNECT"),
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
                                         }
-                                    }
-                                }
-                            }
-                        }
-                        LoginStep.CREDENTIALS -> {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = t("Router IP Address"),
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = uiState.ipAddress.ifBlank { t("Not selected") },
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = ArcherTeal
-                                        )
-                                    }
-                                    TextButton(onClick = { viewModel.updateStep(LoginStep.MANUAL_IP) }) {
-                                        Text(
-                                            text = t("Set IP Manually"),
-                                            color = ArcherTeal,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                Text(
-                                    text = t("Username"),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                OutlinedTextField(
-                                    value = uiState.username,
-                                    onValueChange = { viewModel.updateUsername(it) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.Person,
-                                            contentDescription = null,
-                                            tint = ArcherTeal
-                                        )
-                                    }
-                                )
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                Text(
-                                    text = t("Password"),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                OutlinedTextField(
-                                    value = uiState.password,
-                                    onValueChange = { viewModel.updatePassword(it) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    visualTransformation = if (uiState.passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.Lock,
-                                            contentDescription = null,
-                                            tint = ArcherTeal
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        TextButton(onClick = { viewModel.togglePasswordVisibility() }) {
-                                            Text(if (uiState.passwordVisible) t("HIDE") else t("SHOW"), color = ArcherTeal)
-                                        }
-                                    }
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Checkbox(
-                                        checked = uiState.rememberMe,
-                                        onCheckedChange = { viewModel.updateRememberMe(it) },
-                                        colors = CheckboxDefaults.colors(checkedColor = ArcherTeal)
-                                    )
-                                    Text(
-                                        text = t("Remember Credentials"),
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-
-                                uiState.errorMessage?.let {
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Text(
-                                        text = it,
-                                        color = MaterialTheme.colorScheme.error,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(20.dp))
-
-                                Button(
-                                    onClick = { requestLocalNetworkThen { viewModel.login() } },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColors(containerColor = ArcherTeal),
-                                    shape = RoundedCornerShape(12.dp),
-                                    enabled = !uiState.isLoading
-                                ) {
-                                    if (uiState.isLoading) {
-                                        CircularProgressIndicator(
-                                            color = Color.White,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    } else {
-                                        Text(
-                                            text = t("CONNECT"),
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
-                                        )
                                     }
                                 }
                             }

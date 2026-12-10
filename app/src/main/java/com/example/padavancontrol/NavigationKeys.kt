@@ -20,10 +20,6 @@ data object ShellConsole : NavKey
 @Serializable
 data object LogViewer : NavKey
 
-// Advanced Settings Hub
-@Serializable
-data object AdvancedHub : NavKey
-
 // Wireless 2.4GHz
 @Serializable
 data object Wifi2gGeneral : NavKey

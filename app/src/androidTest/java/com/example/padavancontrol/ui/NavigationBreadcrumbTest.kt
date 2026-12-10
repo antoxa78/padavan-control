@@ -24,7 +24,7 @@ class NavigationBreadcrumbTest {
         val backStack = listOf<NavKey>(
             Dashboard,
             Settings,
-            AdvancedHub,
+            Wifi2gGeneral,
             WanDmz
         )
 
@@ -42,7 +42,7 @@ class NavigationBreadcrumbTest {
         // Verify all navigation keys resolved labels are displayed
         composeTestRule.onNodeWithText("Home").assertExists()
         composeTestRule.onNodeWithText("Settings").assertExists()
-        composeTestRule.onNodeWithText("Advanced").assertExists()
+        composeTestRule.onNodeWithText("2.4G General").assertExists()
         composeTestRule.onNodeWithText("DMZ").assertExists()
 
         // Click intermediate item (Settings)

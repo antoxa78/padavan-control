@@ -101,8 +101,7 @@ private fun getLabelForKey(key: NavKey): String {
         is ShellConsole -> t("Console")
         is LogViewer -> t("Syslog")
         is TtydWebShell -> t("Web Shell")
-        is AdvancedHub -> t("Advanced")
-        
+
         // Wireless 2.4G
         is Wifi2gGeneral -> t("2.4G General")
         is Wifi2gGuest -> t("2.4G Guest")

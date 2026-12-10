@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Router
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -93,8 +94,8 @@ import com.example.padavancontrol.AdvancedVpn
 @Composable
 fun AdvancedSidebarContent(
     onNavigateToPage: (NavKey) -> Unit,
-    showUsbApplications: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showUsbApplications: Boolean = true
 ) {
     // Accordion expand states
     val expandedStates = remember {
@@ -130,7 +131,12 @@ fun AdvancedSidebarContent(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
             ) {
-                Text("📡", fontSize = 28.sp)
+                Icon(
+                    imageVector = Icons.Filled.Router,
+                    contentDescription = null,
+                    tint = ArcherTeal,
+                    modifier = Modifier.size(28.dp)
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(

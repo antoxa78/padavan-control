@@ -1,5 +1,7 @@
 package com.example.padavancontrol
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -44,7 +46,6 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
-import com.example.padavancontrol.ui.screens.AdvancedSettingFormPlaceholderScreen
 import com.example.padavancontrol.ui.screens.AdvancedWirelessScreen
 import com.example.padavancontrol.ui.screens.AdvancedLanScreen
 import com.example.padavancontrol.ui.screens.AdvancedWanScreen
@@ -116,17 +117,23 @@ fun MainNavigation() {
     val dependencies: AppDependenciesViewModel = viewModel()
     val initState by dependencies.state.collectAsStateWithLifecycle()
 
-    when (val state = initState) {
-        is AppInitState.Loading -> SplashLoadingScreen()
-        is AppInitState.Failure -> AppInitFailureScreen(
-            message = state.message,
-            onRetry = dependencies::retry
-        )
-        is AppInitState.Success -> MainNavigationContent(
-            credentialStore = state.credentialStore,
-            repository = state.repository,
-            settingsDataStore = state.settingsDataStore
-        )
+    Crossfade(
+        targetState = initState,
+        animationSpec = tween(durationMillis = 350),
+        label = "appInitialization"
+    ) { state ->
+        when (state) {
+            is AppInitState.Loading -> SplashLoadingScreen()
+            is AppInitState.Failure -> AppInitFailureScreen(
+                message = state.message,
+                onRetry = dependencies::retry
+            )
+            is AppInitState.Success -> MainNavigationContent(
+                credentialStore = state.credentialStore,
+                repository = state.repository,
+                settingsDataStore = state.settingsDataStore
+            )
+        }
     }
 }
 
