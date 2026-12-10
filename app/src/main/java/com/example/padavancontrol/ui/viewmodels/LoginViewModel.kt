@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.padavancontrol.data.CredentialStore
 import com.example.padavancontrol.data.PadavanRepository
 import com.example.padavancontrol.discovery.RouterDiscoveryService
+import com.example.padavancontrol.network.LocalNetworkAccess
 import com.example.padavancontrol.network.RouterAddressValidator
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -174,6 +175,17 @@ class LoginViewModel(
     fun discoverRouter(context: Context) {
         val appContext = context.applicationContext
         viewModelScope.launch {
+            if (!LocalNetworkAccess.isGranted(appContext)) {
+                _uiState.update {
+                    it.copy(
+                        isScanning = false,
+                        scanStatusMessage = null,
+                        errorMessage = "Local network access is required to find the router. Grant it and retry."
+                    )
+                }
+                return@launch
+            }
+
             _uiState.update { 
                 it.copy(
                     isScanning = true, 

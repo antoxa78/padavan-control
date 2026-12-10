@@ -19,6 +19,7 @@ Source copied from the patched fork:
 - Hardware Info now shows Ethernet ports again by requesting each port through `status_eth_mib.asp?port_id=N` and taking the port count/link state from `status_lanlink.asp`. The Hardware tab also uses a router icon instead of the refresh icon.
 - Ethernet Switch Controls now merges the live link state from `status_lanlink.asp` and follows the board's real port count, so it no longer shows every port as “No link” or a phantom LAN4.
 - Android 17 (API 37) builds now request the `ACCESS_LOCAL_NETWORK` runtime permission, without which connections to 192.168.x.x are blocked. Login errors now include the underlying connection message.
+- The login screen shows a blocking explanation with “Grant access” and app-settings actions when local-network access is denied; background monitoring skips instead of reporting a false offline alert in that state.
 
 ## Unreleased review fixes
 

@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.padavancontrol.data.SettingsDataStore
 import com.example.padavancontrol.monitoring.RouterMonitoringScheduler
+import com.example.padavancontrol.network.LocalNetworkAccess
 import com.example.padavancontrol.theme.PadavanControlTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -97,13 +98,8 @@ class MainActivity : ComponentActivity() {
             missing.add(Manifest.permission.POST_NOTIFICATIONS)
         }
 
-        if (Build.VERSION.SDK_INT >= 37 &&
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.ACCESS_LOCAL_NETWORK
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            missing.add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        if (LocalNetworkAccess.isRequired() && !LocalNetworkAccess.isGranted(this)) {
+            missing.add(LocalNetworkAccess.PERMISSION)
         }
 
         if (missing.isNotEmpty()) {
@@ -123,7 +119,7 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQUEST_CODE_RUNTIME_PERMISSIONS) return
 
-        val localNetworkIndex = permissions.indexOf(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        val localNetworkIndex = permissions.indexOf(LocalNetworkAccess.PERMISSION)
         if (localNetworkIndex >= 0 &&
             grantResults.getOrNull(localNetworkIndex) != PackageManager.PERMISSION_GRANTED
         ) {

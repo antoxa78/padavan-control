@@ -1,6 +1,16 @@
 package com.example.padavancontrol.ui.screens
 
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.padavancontrol.data.t
+import com.example.padavancontrol.network.LocalNetworkAccess
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -79,6 +89,43 @@ fun LoginScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    var localNetworkGranted by remember { mutableStateOf(LocalNetworkAccess.isGranted(context)) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        localNetworkGranted = granted
+    }
+
+    val settingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        localNetworkGranted = LocalNetworkAccess.isGranted(context)
+    }
+
+    LifecycleResumeEffect(Unit) {
+        localNetworkGranted = LocalNetworkAccess.isGranted(context)
+        onPauseOrDispose { }
+    }
+
+    fun requestLocalNetworkThen(action: () -> Unit) {
+        if (LocalNetworkAccess.isGranted(context)) {
+            localNetworkGranted = true
+            action()
+        } else {
+            permissionLauncher.launch(LocalNetworkAccess.PERMISSION)
+        }
+    }
+
+    fun openAppSettings() {
+        settingsLauncher.launch(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                "package:${context.packageName}".toUri()
+            )
+        )
+    }
+
     LaunchedEffect(Unit) {
         viewModel.refreshCredentialsFromStore()
         viewModel.events.collect { event ->
@@ -91,8 +138,8 @@ fun LoginScreen(
         }
     }
 
-    LaunchedEffect(uiState.currentStep) {
-        if (uiState.currentStep == LoginStep.SCANNING) {
+    LaunchedEffect(uiState.currentStep, localNetworkGranted) {
+        if (uiState.currentStep == LoginStep.SCANNING && localNetworkGranted) {
             viewModel.discoverRouter(context)
         }
     }
@@ -150,6 +197,48 @@ fun LoginScreen(
                 Column(
                     modifier = Modifier.padding(20.dp)
                 ) {
+                    if (LocalNetworkAccess.isRequired() && !localNetworkGranted) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = t("Local network access is required to reach the router."),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        permissionLauncher.launch(LocalNetworkAccess.PERMISSION)
+                                    }
+                                ) {
+                                    Text(
+                                        text = t("GRANT ACCESS"),
+                                        color = ArcherTeal,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                TextButton(onClick = { openAppSettings() }) {
+                                    Text(
+                                        text = t("App settings"),
+                                        color = ArcherTeal,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
                     when (uiState.currentStep) {
                         LoginStep.SCANNING -> {
                             Column(
@@ -283,7 +372,7 @@ fun LoginScreen(
                                     }
                                     Spacer(modifier = Modifier.weight(1f))
                                     Button(
-                                        onClick = { viewModel.testManualIp(uiState.ipAddress) },
+                                        onClick = { requestLocalNetworkThen { viewModel.testManualIp(uiState.ipAddress) } },
                                         colors = ButtonDefaults.buttonColors(containerColor = ArcherTeal),
                                         shape = RoundedCornerShape(12.dp),
                                         enabled = !uiState.isLoading
@@ -409,7 +498,7 @@ fun LoginScreen(
                                 Spacer(modifier = Modifier.height(20.dp))
 
                                 Button(
-                                    onClick = { viewModel.login() },
+                                    onClick = { requestLocalNetworkThen { viewModel.login() } },
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = ButtonDefaults.buttonColors(containerColor = ArcherTeal),
                                     shape = RoundedCornerShape(12.dp),

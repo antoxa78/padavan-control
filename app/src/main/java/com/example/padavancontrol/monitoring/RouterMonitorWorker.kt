@@ -6,6 +6,7 @@ import androidx.work.WorkerParameters
 import com.example.padavancontrol.data.CredentialStore
 import com.example.padavancontrol.data.DefaultPadavanRepository
 import com.example.padavancontrol.data.SettingsDataStore
+import com.example.padavancontrol.network.LocalNetworkAccess
 import kotlinx.coroutines.flow.first
 
 class RouterMonitorWorker(
@@ -30,6 +31,12 @@ class RouterMonitorWorker(
         // in-memory session password, so running with "Remember Credentials"
         // disabled would produce false "router offline" alerts on every run.
         if (!credentialStore.isRememberCredentials() || credentialStore.getPassword().isEmpty()) {
+            return Result.success()
+        }
+
+        // Android 17 blocks local-network access without this permission;
+        // don't report the router as offline when the app simply lacks access.
+        if (!LocalNetworkAccess.isGranted(context)) {
             return Result.success()
         }
 
@@ -141,8 +148,13 @@ class RouterMonitorWorker(
             }
 
             val lastOnline = settingsDataStore.getLastKnownOnline().first() ?: true
-            val isAuthFailure = hasFailure &&
-                (failureMessage.contains("401") || failureMessage.contains("403"))
+            val isAuthFailure = hasFailure && listOf(
+                "401",
+                "403",
+                "407",
+                "unauthorized",
+                "forbidden"
+            ).any { failureMessage.contains(it, ignoreCase = true) }
 
             if (hasFailure) {
                 if (isAuthFailure) {
