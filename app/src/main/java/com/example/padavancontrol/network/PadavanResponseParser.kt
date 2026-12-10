@@ -222,7 +222,7 @@ object PadavanResponseParser {
                 val dhcpEntryMatcher = dhcpEntryPattern.matcher(dhcpContent)
                 while (dhcpEntryMatcher.find()) {
                     val mac = normalizeMacAddress(dhcpEntryMatcher.group(1) ?: "")
-                    val name = dhcpEntryMatcher.group(3) ?: ""
+                    val name = decodeHtmlEntities(dhcpEntryMatcher.group(3) ?: "")
                     if (mac.isNotEmpty() && name.isNotEmpty() && name != "*") {
                         dhcpNames[mac] = name
                     }

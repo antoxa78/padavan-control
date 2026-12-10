@@ -90,11 +90,16 @@ fun LoginScreen(
     val context = LocalContext.current
 
     var localNetworkGranted by remember { mutableStateOf(LocalNetworkAccess.isGranted(context)) }
+    var pendingLocalNetworkAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         localNetworkGranted = granted
+        if (granted) {
+            pendingLocalNetworkAction?.invoke()
+        }
+        pendingLocalNetworkAction = null
     }
 
     val settingsLauncher = rememberLauncherForActivityResult(
@@ -113,6 +118,7 @@ fun LoginScreen(
             localNetworkGranted = true
             action()
         } else {
+            pendingLocalNetworkAction = action
             permissionLauncher.launch(LocalNetworkAccess.PERMISSION)
         }
     }
