@@ -50,7 +50,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +73,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.padavancontrol.data.models.LanConfig
 import com.example.padavancontrol.data.models.StaticLease
@@ -148,13 +148,11 @@ fun AdvancedLanScreen(
 
     LaunchedEffect(key1 = section) {
         viewModel.loadConfig(pagePath)
-        viewModel.setLinkPollingEnabled(section == "Switch")
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            viewModel.setLinkPollingEnabled(false)
-        }
+    LifecycleStartEffect(section) {
+        viewModel.setLinkPollingEnabled(section == "Switch")
+        onStopOrDispose { viewModel.setLinkPollingEnabled(false) }
     }
 
     LaunchedEffect(Unit) {

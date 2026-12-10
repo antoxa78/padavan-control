@@ -37,7 +37,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material.icons.filled.Menu
 import com.example.padavancontrol.theme.ArcherTeal
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.padavancontrol.ui.viewmodels.INTERFACE_MAPPING
 import com.example.padavancontrol.ui.viewmodels.TrafficViewModel
@@ -93,9 +93,9 @@ fun TrafficScreen(
     var dropdownExpanded by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
 
-    DisposableEffect(Unit) {
+    LifecycleStartEffect(viewModel) {
         viewModel.setPollingEnabled(true)
-        onDispose { viewModel.setPollingEnabled(false) }
+        onStopOrDispose { viewModel.setPollingEnabled(false) }
     }
 
     val selectedDisplayName = t(INTERFACE_MAPPING[uiState.selectedInterface] ?: uiState.selectedInterface)

@@ -4,8 +4,15 @@ Source copied from the patched fork:
 
 - https://github.com/antoxa78/padavan-control
 - Original release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.3-fixes
-- Latest signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.8-ui
-- Previous release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.7-fixes
+- Latest signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.9-fixes
+- Previous release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.8-ui
+
+## 1.2.9-fixes
+
+Same release key as 1.2.8-ui, so this installs as an update without clearing data.
+
+- Polling now stops when the app is stopped (screen lock or background) and restarts immediately on unlock, so requests no longer time out behind the lock screen and leave a stale “Failed to connect” banner waiting when the app resumes. Live link polling on the LAN Switch screen follows the same rule.
+- The branded splash screen now has a one-second minimum display time, so its fade-in finishes instead of flashing past on fast devices.
 
 ## 1.2.8-ui
 
@@ -119,5 +126,5 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## APK
 
-- `dist/Padavan_Control-1.2.8-ui.apk`
-- SHA256: `99636fb18f3a5349798540dd871857bfb87529bd87b74e41824ebe82898952a7`
+- `dist/Padavan_Control-1.2.9-fixes.apk`
+- SHA256: `701b3a12633e3556ccbd826e1d417f66b3459e0904da8eca6c3f86036007d916`

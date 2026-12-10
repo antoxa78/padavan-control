@@ -9,7 +9,9 @@ import com.example.padavancontrol.ui.viewmodels.DashboardEvent
 import com.example.padavancontrol.ui.viewmodels.DashboardViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -20,13 +22,19 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.mockito.Mockito.atLeastOnce
+import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoMoreInteractions
 import org.mockito.Mockito.`when` as whenever
 import org.mockito.Mockito.doReturn
 import org.mockito.ArgumentMatchers.anyBoolean
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DashboardViewModelTest {
@@ -103,6 +111,50 @@ class DashboardViewModelTest {
         assertEquals("192.168.31.10", vm.uiState.value.routerIp)
         assertEquals("RM-AC2100", vm.uiState.value.routerName)
         assertEquals("RM-AC2100", vm.uiState.value.hardwareModel)
+
+        vm.onCleared()
+    }
+
+    @Test
+    fun testPollingStopsWhenScreenIsNotVisible() = runTest(testDispatcher) {
+        whenever(repository.getSystemStatus()).thenReturn(flow {
+            delay(10_000)
+            emit(Result.failure(IOException("Failed to connect to router")))
+        })
+
+        val vm = DashboardViewModel(repository, credentialStore)
+        viewModel = vm
+        vm.setPollingEnabled(true)
+        testDispatcher.scheduler.runCurrent()
+
+        // Screen lock/background: polling is disabled while a request is in flight.
+        vm.setPollingEnabled(false)
+        advanceTimeBy(30_000)
+        testDispatcher.scheduler.runCurrent()
+
+        // The cancelled request must not leave a timeout error waiting on unlock.
+        assertNull(vm.uiState.value.errorMessage)
+
+        vm.onCleared()
+    }
+
+    @Test
+    fun testPollingResumesAfterScreenComesBack() = runTest(testDispatcher) {
+        val vm = DashboardViewModel(repository, credentialStore)
+        viewModel = vm
+        vm.setPollingEnabled(true)
+        testDispatcher.scheduler.runCurrent()
+        verify(repository, atLeastOnce()).getSystemStatus()
+
+        vm.setPollingEnabled(false)
+        clearInvocations(repository)
+        advanceTimeBy(30_000)
+        verifyNoMoreInteractions(repository)
+
+        // Unlock: polling starts again immediately instead of waiting out a backoff.
+        vm.setPollingEnabled(true)
+        testDispatcher.scheduler.runCurrent()
+        verify(repository, atLeastOnce()).getSystemStatus()
 
         vm.onCleared()
     }

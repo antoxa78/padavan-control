@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.padavancontrol.theme.ArcherTeal
 import androidx.compose.ui.layout.layout
@@ -94,9 +95,9 @@ fun HardwareInfoScreen(
     var showGlossary by remember { mutableStateOf(false) }
     val tabs = listOf(t("Wireless Status"), t("Ethernet Ports"))
 
-    DisposableEffect(Unit) {
+    LifecycleStartEffect(viewModel) {
         viewModel.setPollingEnabled(true)
-        onDispose { viewModel.setPollingEnabled(false) }
+        onStopOrDispose { viewModel.setPollingEnabled(false) }
     }
 
     Scaffold(

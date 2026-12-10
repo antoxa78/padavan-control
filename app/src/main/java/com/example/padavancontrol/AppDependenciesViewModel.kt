@@ -1,12 +1,15 @@
 package com.example.padavancontrol
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.padavancontrol.data.CredentialStore
 import com.example.padavancontrol.data.DefaultPadavanRepository
 import com.example.padavancontrol.data.SettingsDataStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +37,15 @@ sealed interface AppInitState {
  */
 class AppDependenciesViewModel(application: Application) : AndroidViewModel(application) {
 
+    private companion object {
+        /**
+         * The branded splash fades its artwork in over 700 ms. Without a
+         * minimum display time the dependencies are often ready before that
+         * animation finishes, so the splash flashes past on fast devices.
+         */
+        const val MINIMUM_SPLASH_DURATION_MS = 1000L
+    }
+
     private val _state = MutableStateFlow<AppInitState>(AppInitState.Loading)
     val state: StateFlow<AppInitState> = _state.asStateFlow()
 
@@ -50,21 +62,30 @@ class AppDependenciesViewModel(application: Application) : AndroidViewModel(appl
     private fun initialize() {
         _state.value = AppInitState.Loading
         viewModelScope.launch(Dispatchers.IO) {
-            try {
+            val startedAt = SystemClock.elapsedRealtime()
+            val newState = try {
                 val context = getApplication<Application>()
                 val credentialStore = CredentialStore(context)
                 val repository = DefaultPadavanRepository(credentialStore)
                 val settingsDataStore = SettingsDataStore(context)
-                _state.value = AppInitState.Success(
+                AppInitState.Success(
                     credentialStore = credentialStore,
                     repository = repository,
                     settingsDataStore = settingsDataStore
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.value = AppInitState.Failure(
+                AppInitState.Failure(
                     e.message ?: "Failed to initialize secure storage."
                 )
             }
+
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            if (elapsed < MINIMUM_SPLASH_DURATION_MS) {
+                delay(MINIMUM_SPLASH_DURATION_MS - elapsed)
+            }
+            _state.value = newState
         }
     }
 

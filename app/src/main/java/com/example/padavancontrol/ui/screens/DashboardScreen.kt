@@ -106,11 +106,9 @@ fun DashboardScreen(
         }
     }
 
-    androidx.compose.runtime.DisposableEffect(Unit) {
+    androidx.lifecycle.compose.LifecycleStartEffect(viewModel) {
         viewModel.setPollingEnabled(true)
-        onDispose {
-            viewModel.setPollingEnabled(false)
-        }
+        onStopOrDispose { viewModel.setPollingEnabled(false) }
     }
 
     Scaffold(
