@@ -4,9 +4,12 @@ Source copied from the patched fork:
 
 - https://github.com/antoxa78/padavan-control
 - Original release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.3-fixes
-- New signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.7-fixes
+- Latest signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.8-ui
+- Previous release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.7-fixes
 
-## Unreleased UI polish
+## 1.2.8-ui
+
+Same release key as 1.2.7-fixes, so this installs as an update without clearing data.
 
 - Added a branded startup screen using the supplied router artwork, recoloured to the app's ArcherTeal/dark palette, with a fade-in and teal loading indicator.
 - Android 12+ system splash now uses the matching dark teal background and app icon; status/navigation icons stay light over the splash.
@@ -116,5 +119,5 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## APK
 
-- `dist/Padavan_Control-1.2.7-fixes.apk`
-- SHA256: `7964355f1d127a7ac602a8822978c46c85160f021ad03faff68fbd989c422e6a`
+- `dist/Padavan_Control-1.2.8-ui.apk`
+- SHA256: `99636fb18f3a5349798540dd871857bfb87529bd87b74e41824ebe82898952a7`

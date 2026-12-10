@@ -50,8 +50,8 @@ fun SplashLoadingScreen(modifier: Modifier = Modifier) {
         controller?.isAppearanceLightNavigationBars = false
 
         onDispose {
-            previousStatusIcons?.let { controller?.isAppearanceLightStatusBars = it }
-            previousNavIcons?.let { controller?.isAppearanceLightNavigationBars = it }
+            previousStatusIcons?.let { controller.isAppearanceLightStatusBars = it }
+            previousNavIcons?.let { controller.isAppearanceLightNavigationBars = it }
         }
     }
 
