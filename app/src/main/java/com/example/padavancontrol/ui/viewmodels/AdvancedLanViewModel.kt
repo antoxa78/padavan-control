@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.padavancontrol.data.PadavanRepository
 import com.example.padavancontrol.data.models.LanConfig
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -20,7 +23,9 @@ data class AdvancedLanUiState(
     val errorMessage: String? = null,
     val saveSuccess: Boolean = false,
     val loadProgress: Float = 0f,
-    val loadStatus: String = ""
+    val loadStatus: String = "",
+    /** Live status_lanlink.asp readings keyed by normalized port name. */
+    val livePortLinks: Map<String, String> = emptyMap()
 )
 
 class AdvancedLanViewModel(
@@ -32,6 +37,35 @@ class AdvancedLanViewModel(
 
     private val _toastMessage = MutableSharedFlow<String>()
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
+
+    private var linkPollingJob: Job? = null
+
+    /**
+     * Polls only the live link states. This intentionally does not reload the
+     * switch page, so unsaved speed/flow edits are preserved while link badges
+     * stay current.
+     */
+    fun setLinkPollingEnabled(enabled: Boolean) {
+        if (enabled) {
+            if (linkPollingJob?.isActive == true) return
+            linkPollingJob = viewModelScope.launch {
+                while (isActive) {
+                    repository.getLanLinks().collect { result ->
+                        result.onSuccess { links ->
+                            val live = links.associate { link ->
+                                link.name.replace(" ", "").uppercase() to link.speed
+                            }
+                            _uiState.update { it.copy(livePortLinks = live) }
+                        }
+                    }
+                    delay(5_000L)
+                }
+            }
+        } else {
+            linkPollingJob?.cancel()
+            linkPollingJob = null
+        }
+    }
 
     fun loadConfig(page: String) {
         _uiState.update { it.copy(isLoading = true, loadProgress = 0.2f, loadStatus = "Fetching LAN configuration...", errorMessage = null, saveSuccess = false) }
@@ -136,5 +170,9 @@ class AdvancedLanViewModel(
                 _toastMessage.emit("Failed to delete static route.")
             }
         }
+    }
+
+    override fun onCleared() {
+        linkPollingJob?.cancel()
     }
 }

@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -147,6 +148,13 @@ fun AdvancedLanScreen(
 
     LaunchedEffect(key1 = section) {
         viewModel.loadConfig(pagePath)
+        viewModel.setLinkPollingEnabled(section == "Switch")
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.setLinkPollingEnabled(false)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -1282,6 +1290,9 @@ fun AdvancedLanScreen(
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
                                     Column(modifier = Modifier.padding(16.dp)) {
+                                        val liveLinkState = uiState.livePortLinks[
+                                            portConfig.portName.replace(" ", "").uppercase()
+                                        ] ?: portConfig.linkState
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1296,8 +1307,8 @@ fun AdvancedLanScreen(
                                             
                                             // Link State Badge
                                             val badgeColor = when {
-                                                portConfig.linkState.contains("No link", ignoreCase = true) -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                portConfig.linkState.contains("1000", ignoreCase = true) -> Color(0xFF4CAF50)
+                                                liveLinkState.contains("No link", ignoreCase = true) -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                liveLinkState.contains("1000", ignoreCase = true) -> Color(0xFF4CAF50)
                                                 else -> Color(0xFFFF9800)
                                             }
                                             Box(
@@ -1308,7 +1319,7 @@ fun AdvancedLanScreen(
                                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                                             ) {
                                                 Text(
-                                                    text = portConfig.linkState,
+                                                    text = liveLinkState,
                                                     color = badgeColor,
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold
