@@ -154,8 +154,18 @@ class LoginViewModel(
                     _uiState.update { it.copy(errorMessage = e.message) }
                     _events.send(LoginEvent.ShowError(e.message ?: "Another device is currently logged in."))
                 } else {
-                    _uiState.update { it.copy(errorMessage = "Connection error. Please try again.") }
-                    _events.send(LoginEvent.ShowError("Connection error. Please try again."))
+                    val message = if (e is IllegalArgumentException) {
+                        e.message ?: "Invalid router address."
+                    } else {
+                        val detail = e.localizedMessage?.takeIf { it.isNotBlank() }
+                        if (detail != null) {
+                            "Connection error: $detail"
+                        } else {
+                            "Connection error. Please try again."
+                        }
+                    }
+                    _uiState.update { it.copy(errorMessage = message) }
+                    _events.send(LoginEvent.ShowError(message))
                 }
             }
         }

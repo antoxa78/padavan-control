@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,13 +30,13 @@ import androidx.compose.runtime.remember
 class MainActivity : ComponentActivity() {
 
     companion object {
-        private const val REQUEST_CODE_POST_NOTIFICATIONS = 101
+        private const val REQUEST_CODE_RUNTIME_PERMISSIONS = 101
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        requestNotificationPermission()
+        requestRuntimePermissions()
         observeMonitoringPreferences()
 
         enableEdgeToEdge()
@@ -79,19 +80,58 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                ActivityCompat.requestPermissions(
-                    this,
-                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    REQUEST_CODE_POST_NOTIFICATIONS
-                )
-            }
+    /**
+     * Android 13+ needs POST_NOTIFICATIONS, and Android 17+ (API 37) gates
+     * access to LAN devices behind the dangerous ACCESS_LOCAL_NETWORK
+     * permission. Without it, HTTP connections to 192.168.x.x are blocked.
+     */
+    private fun requestRuntimePermissions() {
+        val missing = mutableListOf<String>()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            missing.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        if (Build.VERSION.SDK_INT >= 37 &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_LOCAL_NETWORK
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            missing.add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+
+        if (missing.isNotEmpty()) {
+            ActivityCompat.requestPermissions(
+                this,
+                missing.toTypedArray(),
+                REQUEST_CODE_RUNTIME_PERMISSIONS
+            )
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_CODE_RUNTIME_PERMISSIONS) return
+
+        val localNetworkIndex = permissions.indexOf(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        if (localNetworkIndex >= 0 &&
+            grantResults.getOrNull(localNetworkIndex) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Toast.makeText(
+                this,
+                "Local network access is required to reach the router.",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 }
