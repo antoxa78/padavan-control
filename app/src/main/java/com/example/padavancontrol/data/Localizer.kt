@@ -42,6 +42,7 @@ object AppLocale {
         "App settings" to "应用设置",
         "GRANT ACCESS" to "授予访问权限",
         "Local network access is required to reach the router." to "访问路由器需要授予局域网访问权限。",
+        "Local network access is required for background monitoring." to "后台监控需要授予局域网访问权限。",
         "About" to "关于",
         "Accept (Only allow whitelisted MACs)" to "接受 (仅允许白名单 MAC)",
         "Action on Network Failure" to "网络故障时的动作",

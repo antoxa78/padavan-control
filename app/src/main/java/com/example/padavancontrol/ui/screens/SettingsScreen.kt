@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.widget.Toast
 import com.example.padavancontrol.theme.ArcherTeal
+import com.example.padavancontrol.network.LocalNetworkAccess
 import com.example.padavancontrol.ui.viewmodels.SettingsViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,6 +74,12 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var intervalExpanded by remember { mutableStateOf(false) }
+    var localNetworkGranted by remember { mutableStateOf(LocalNetworkAccess.isGranted(context)) }
+    val localNetworkLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        localNetworkGranted = granted
+    }
     val appVersion = remember {
         try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -265,6 +274,27 @@ fun SettingsScreen(
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.error
                             )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+
+                        if (LocalNetworkAccess.isRequired() && !localNetworkGranted) {
+                            Text(
+                                text = t("Local network access is required for background monitoring."),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            TextButton(
+                                onClick = {
+                                    localNetworkLauncher.launch(LocalNetworkAccess.PERMISSION)
+                                }
+                            ) {
+                                Text(
+                                    text = t("GRANT ACCESS"),
+                                    color = ArcherTeal,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             Spacer(modifier = Modifier.height(8.dp))
                         }
 
