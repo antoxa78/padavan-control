@@ -20,6 +20,7 @@ Source copied from the patched fork:
 - Ethernet Switch Controls now merges the live link state from `status_lanlink.asp` and follows the board's real port count, so it no longer shows every port as “No link” or a phantom LAN4.
 - Android 17 (API 37) builds now request the `ACCESS_LOCAL_NETWORK` runtime permission, without which connections to 192.168.x.x are blocked. Login errors now include the underlying connection message.
 - The login screen shows a blocking explanation with “Grant access” and app-settings actions when local-network access is denied; background monitoring skips instead of reporting a false offline alert in that state.
+- Client Status falls back to static DHCP lease names when the router reports `*`/empty live hostnames, so named leases are no longer shown as “Unknown Device”.
 
 ## Unreleased review fixes
 

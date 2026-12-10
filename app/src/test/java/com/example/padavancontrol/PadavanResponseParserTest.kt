@@ -150,6 +150,32 @@ class PadavanResponseParserTest {
     }
 
     @Test
+    fun testParseLanClients_usesStaticLeaseNameWhenLiveNameIsUnknown() {
+        val html = """
+            var ipmonitor = [
+                ['192.168.2.50', 'AA:BB:CC:DD:EE:50', '*', '0', '0', '0'],
+                ['192.168.2.51', 'AA:BB:CC:DD:EE:51', '', '0', '0', '0']
+            ];
+            var wireless = {};
+            var m_dhcp = [
+                ['AABBCCDDEE50', '192.168.2.50', 'Living Room TV'],
+                ['AA:BB:CC:DD:EE:51', '192.168.2.51', 'Office PC']
+            ];
+        """.trimIndent()
+
+        val clients = PadavanResponseParser.parseLanClients(html)
+
+        assertEquals(
+            "Living Room TV",
+            clients.find { it.macAddress == "AA:BB:CC:DD:EE:50" }?.hostname
+        )
+        assertEquals(
+            "Office PC",
+            clients.find { it.macAddress == "AA:BB:CC:DD:EE:51" }?.hostname
+        )
+    }
+
+    @Test
     fun testParseLanClients_keepsBlockedListIndexIncludingOfflineDevices() {
         val html = """
             var ipmonitor = [

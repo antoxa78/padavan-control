@@ -208,6 +208,27 @@ object PadavanResponseParser {
                 }
             }
 
+            // Parse static DHCP lease names. The live ipmonitor name is often
+            // "*" when Padavan has not resolved a hostname, but a configured
+            // static lease still carries the user's friendly name.
+            val dhcpNames = mutableMapOf<String, String>()
+            val mDhcpPattern = cachedPattern("var\\s+m_dhcp\\s*=\\s*\\[(.*?)\\]\\s*;", Pattern.DOTALL)
+            val mDhcpMatcher = mDhcpPattern.matcher(html)
+            if (mDhcpMatcher.find()) {
+                val dhcpContent = mDhcpMatcher.group(1) ?: ""
+                val dhcpEntryPattern = cachedPattern(
+                    "\\[\\s*['\"]([^'\"]*)['\"]\\s*,\\s*['\"]([^'\"]*)['\"]\\s*,\\s*['\"]([^'\"]*)['\"]\\s*\\]"
+                )
+                val dhcpEntryMatcher = dhcpEntryPattern.matcher(dhcpContent)
+                while (dhcpEntryMatcher.find()) {
+                    val mac = normalizeMacAddress(dhcpEntryMatcher.group(1) ?: "")
+                    val name = dhcpEntryMatcher.group(3) ?: ""
+                    if (mac.isNotEmpty() && name.isNotEmpty() && name != "*") {
+                        dhcpNames[mac] = name
+                    }
+                }
+            }
+
             // Parse blocked clients
             val blockedMap = mutableMapOf<String, Int>()
             val blockedPattern = cachedPattern("var\\s+list_of_BlockedClient\\s*=\\s*\\[(.*?)\\]\\s*;", Pattern.DOTALL)
@@ -253,7 +274,12 @@ object PadavanResponseParser {
                         val ip = if (arr.size() > 0 && !arr[0].isJsonNull) arr[0].asString else ""
                         val rawMac = if (arr.size() > 1 && !arr[1].isJsonNull) arr[1].asString else ""
                         val mac = normalizeMacAddress(rawMac)
-                        val hostname = if (arr.size() > 2 && !arr[2].isJsonNull) arr[2].asString else ""
+                        val rawHostname = if (arr.size() > 2 && !arr[2].isJsonNull) arr[2].asString else ""
+                        val hostname = if (rawHostname.isNotEmpty() && rawHostname != "*") {
+                            rawHostname
+                        } else {
+                            dhcpNames[mac]?.takeIf { it.isNotBlank() } ?: "Unknown Device"
+                        }
 
                         val rssi = wirelessMap[mac] ?: ""
                         val isWireless = wirelessMap.containsKey(mac)
@@ -273,7 +299,7 @@ object PadavanResponseParser {
                             LanClient(
                                 ipAddress = ip,
                                 macAddress = mac,
-                                hostname = if (hostname.isEmpty() || hostname == "*") "Unknown Device" else hostname,
+                                hostname = hostname,
                                 isOnline = isOnline,
                                 connectionType = connectionType,
                                 rssi = rssi,
@@ -294,7 +320,7 @@ object PadavanResponseParser {
                         LanClient(
                             ipAddress = "*",
                             macAddress = mac,
-                            hostname = "Blocked device",
+                            hostname = dhcpNames[mac]?.takeIf { it.isNotBlank() } ?: "Blocked device",
                             isOnline = false,
                             connectionType = "Wired",
                             blockIndex = index
