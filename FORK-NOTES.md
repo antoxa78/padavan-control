@@ -4,9 +4,11 @@ Source copied from the patched fork:
 
 - https://github.com/antoxa78/padavan-control
 - Original release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.3-fixes
-- New signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.5-fixes
+- New signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.7-fixes
 
-## Unreleased bug-fix pass
+## 1.2.7-fixes
+
+**Signing change:** this release is signed with the global release key (`CN=Anton B`), not the `CN=Padavan Control` key used by 1.2.6 and older. Android will refuse to install it over 1.2.6 without uninstalling the old app, which clears saved settings and credentials.
 
 - Device Status now shows offline and blocked clients again, so a device that was blocked and then disconnected can be unblocked from the app.
 - Shared repositories/stores are owned by an activity-scoped ViewModel, so rotation no longer splits ViewModels between two repositories, cancels WAN page fetching, or loses the in-memory password when Remember Credentials is off.
@@ -99,11 +101,12 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 ## Install
 
 - Android 8.0 or newer.
-- The included APK is signed with the project release key. Upgrading from 1.2.5 or 1.2.4 is fine. Because the 1.2.3 and older APKs were debug-signed, Android will refuse to install 1.2.6 over them; uninstall the old app first. That clears saved settings and credentials.
+- The included APK is signed with the global release key (`CN=Anton B`). Because it is a different signer than 1.2.6 and older, Android will refuse to install it over those versions; uninstall the old app first. That clears saved settings and credentials.
+- Android 17 asks for **Local network access**; grant it or the app cannot reach the router.
 - Connect the phone to the router's main Wi-Fi.
 - If auto-scan misses the router, use **Set IP Manually** with `192.168.31.10`.
 
 ## APK
 
-- `dist/Padavan_Control-1.2.6-fixes.apk`
-- SHA256: `a33788ebc12bddab4d48f752c3be743051fde5c446351e3edd5f7604fd389ae9`
+- `dist/Padavan_Control-1.2.7-fixes.apk`
+- SHA256: `7964355f1d127a7ac602a8822978c46c85160f021ad03faff68fbd989c422e6a`

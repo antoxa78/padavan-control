@@ -50,8 +50,8 @@ android {
         applicationId = "com.example.padavancontrol"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.2.6-fixes"
+        versionCode = 10
+        versionName = "1.2.7-fixes"
     }
 
     signingConfigs {
