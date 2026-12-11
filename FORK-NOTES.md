@@ -4,10 +4,13 @@ Source copied from the patched fork:
 
 - https://github.com/antoxa78/padavan-control
 - Original release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.3-fixes
-- Latest signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.9-fixes
-- Previous release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.8-ui
+- Latest signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.10-fixes
+- Previous release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.9-fixes
+- Earlier release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.8-ui
 
-## Unreleased audit fixes
+## 1.2.10-fixes
+
+Same release key as 1.2.9-fixes, so this installs as an update without clearing data.
 
 - Wireless settings: switching between 2.4 GHz and 5 GHz now cancels the previous load, ignores stale responses, and refuses to apply a form that was loaded for a different band/page.
 - Traffic monitor: upload speed is no longer forced to zero when download bytes are zero; rate calculation uses monotonic elapsed time; interfaces that disappear from a new sample are dropped and selection falls back to WAN or the first available interface.
@@ -136,5 +139,5 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## APK
 
-- `dist/Padavan_Control-1.2.9-fixes.apk`
-- SHA256: `701b3a12633e3556ccbd826e1d417f66b3459e0904da8eca6c3f86036007d916`
+- `dist/Padavan_Control-1.2.10-fixes.apk`
+- SHA256: `6af229b8ae96d5cbd9762f9baa35ee00a02f6488bb756154a1ab5f519daa789d`
