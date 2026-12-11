@@ -97,7 +97,8 @@ import com.example.padavancontrol.AdvancedVpn
 fun AdvancedSidebarContent(
     onNavigateToPage: (NavKey) -> Unit,
     modifier: Modifier = Modifier,
-    showUsbApplications: Boolean = true
+    showUsbApplications: Boolean = true,
+    isApMode: Boolean = false
 ) {
     // Accordion expand states
     val expandedStates = remember {
@@ -148,7 +149,7 @@ fun AdvancedSidebarContent(
                         color = ArcherTeal
                     )
                     Text(
-                        text = t("Router Configuration"),
+                        text = if (isApMode) t("Access Point mode") else t("Router mode"),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -233,51 +234,61 @@ fun AdvancedSidebarContent(
             // Category 3: Local Network (LAN)
             AccordionCategory(
                 title = t("Local Network (LAN)"),
-                subtitle = t("Subnet routing, DHCP lease and IPTV"),
+                subtitle = if (isApMode) {
+                    t("LAN address, switch and Wake-on-LAN")
+                } else {
+                    t("Subnet routing, DHCP lease and IPTV")
+                },
                 isExpanded = expandedStates["lan"] == true,
                 onToggle = { expandedStates["lan"] = !(expandedStates["lan"] ?: false) },
-                items = listOf(
-                    t("LAN IP & Netmask") to LanIp,
-                    t("DHCP Server Pool") to LanDhcp,
-                    t("Static Routes") to LanRoute,
-                    t("IPTV Setup") to LanIptv,
-                    t("Ethernet Switch Config") to LanSwitch,
-                    t("Wake-on-LAN client") to LanWol
-                ),
+                items = buildList {
+                    add(t("LAN IP & Netmask") to LanIp)
+                    if (!isApMode) {
+                        add(t("DHCP Server Pool") to LanDhcp)
+                        add(t("Static Routes") to LanRoute)
+                        add(t("IPTV Setup") to LanIptv)
+                    }
+                    add(t("Ethernet Switch Config") to LanSwitch)
+                    add(t("Wake-on-LAN client") to LanWol)
+                },
                 onItemClick = onNavigateToPage
             )
 
-            // Category 4: Internet Gateway (WAN)
-            AccordionCategory(
-                title = t("Internet Gateway (WAN)"),
-                subtitle = t("WAN, IPv6 settings, DMZ & DDNS"),
-                isExpanded = expandedStates["wan"] == true,
-                onToggle = { expandedStates["wan"] = !(expandedStates["wan"] ?: false) },
-                items = listOf(
-                    t("Internet Connection") to WanConnection,
-                    t("IPv6 Protocol stack") to WanIpv6,
-                    t("Port Forwarding (NAT)") to WanPortForward,
-                    t("DMZ Host Settings") to WanDmz,
-                    t("Dynamic DNS (DDNS)") to WanDdns
-                ),
-                onItemClick = onNavigateToPage
-            )
+            // WAN and firewall/NAT settings do not apply while the router is
+            // bridged as a plain access point.
+            if (!isApMode) {
+                // Category 4: Internet Gateway (WAN)
+                AccordionCategory(
+                    title = t("Internet Gateway (WAN)"),
+                    subtitle = t("WAN, IPv6 settings, DMZ & DDNS"),
+                    isExpanded = expandedStates["wan"] == true,
+                    onToggle = { expandedStates["wan"] = !(expandedStates["wan"] ?: false) },
+                    items = listOf(
+                        t("Internet Connection") to WanConnection,
+                        t("IPv6 Protocol stack") to WanIpv6,
+                        t("Port Forwarding (NAT)") to WanPortForward,
+                        t("DMZ Host Settings") to WanDmz,
+                        t("Dynamic DNS (DDNS)") to WanDdns
+                    ),
+                    onItemClick = onNavigateToPage
+                )
 
-            // Category 5: Security & Firewall
-            AccordionCategory(
-                title = t("Security & Firewall"),
-                subtitle = t("Packet filters, MAC / URL blocklists"),
-                isExpanded = expandedStates["firewall"] == true,
-                onToggle = { expandedStates["firewall"] = !(expandedStates["firewall"] ?: false) },
-                items = listOf(
-                    t("General Security") to FirewallGeneral,
-                    t("Netfilter SPI rules") to FirewallNetfilter,
-                    t("URL Web Filter") to FirewallUrlFilter,
-                    t("Hardware MAC Filter") to FirewallMacFilter,
-                    t("Network Services Filter") to FirewallServicesFilter
-                ),
-                onItemClick = onNavigateToPage
-            )
+                // Category 5: Security & Firewall
+                AccordionCategory(
+                    title = t("Security & Firewall"),
+                    subtitle = t("Packet filters, MAC / URL blocklists"),
+                    isExpanded = expandedStates["firewall"] == true,
+                    onToggle = { expandedStates["firewall"] = !(expandedStates["firewall"] ?: false) },
+                    items = listOf(
+                        t("General Security") to FirewallGeneral,
+                        t("Netfilter SPI rules") to FirewallNetfilter,
+                        t("URL Web Filter") to FirewallUrlFilter,
+                        t("Hardware MAC Filter") to FirewallMacFilter,
+                        t("Network Services Filter") to FirewallServicesFilter
+                    ),
+                    onItemClick = onNavigateToPage
+                )
+            }
 
             // Category 5b: Ad Blocking
             AccordionCategory(
@@ -296,16 +307,22 @@ fun AdvancedSidebarContent(
             if (showUsbApplications) {
                 AccordionCategory(
                     title = t("USB Applications"),
-                    subtitle = t("Samba share, FTP share, modems & printer"),
+                    subtitle = if (isApMode) {
+                        t("Samba share, FTP share and printer")
+                    } else {
+                        t("Samba share, FTP share, modems & printer")
+                    },
                     isExpanded = expandedStates["usb"] == true,
                     onToggle = { expandedStates["usb"] = !(expandedStates["usb"] ?: false) },
-                    items = listOf(
-                        t("Common Setting") to UsbCommon,
-                        t("Samba Server Share") to UsbSamba,
-                        t("FTP Accounts Share") to UsbFtp,
-                        t("3G/4G USB Modem") to UsbModem,
-                        t("LPR Printer Share") to UsbPrinter
-                    ),
+                    items = buildList {
+                        add(t("Common Setting") to UsbCommon)
+                        add(t("Samba Server Share") to UsbSamba)
+                        add(t("FTP Accounts Share") to UsbFtp)
+                        if (!isApMode) {
+                            add(t("3G/4G USB Modem") to UsbModem)
+                        }
+                        add(t("LPR Printer Share") to UsbPrinter)
+                    },
                     onItemClick = onNavigateToPage
                 )
             }
@@ -331,27 +348,36 @@ fun AdvancedSidebarContent(
             // Category 8: Hacker Customizations
             AccordionCategory(
                 title = t("Hacker Customizations"),
-                subtitle = t("Startup script files and ping watchdog"),
+                subtitle = if (isApMode) {
+                    t("Startup script files")
+                } else {
+                    t("Startup script files and ping watchdog")
+                },
                 isExpanded = expandedStates["custom"] == true,
                 onToggle = { expandedStates["custom"] = !(expandedStates["custom"] ?: false) },
-                items = listOf(
-                    t("Bash Startup Scripts") to CustomScripts,
-                    t("Internet Detector") to CustomDetector
-                ),
+                items = buildList {
+                    add(t("Bash Startup Scripts") to CustomScripts)
+                    if (!isApMode) {
+                        add(t("Internet Detector") to CustomDetector)
+                    }
+                },
                 onItemClick = onNavigateToPage
             )
 
-            // Category 9: Virtual Private Network (VPN)
-            AccordionCategory(
-                title = t("Virtual Private Network (VPN)"),
-                subtitle = t("VPN client configurations"),
-                isExpanded = expandedStates["vpn"] == true,
-                onToggle = { expandedStates["vpn"] = !(expandedStates["vpn"] ?: false) },
-                items = listOf(
-                    t("VPN Client Settings") to AdvancedVpn
-                ),
-                onItemClick = onNavigateToPage
-            )
+            // VPN client traffic needs a WAN, which is unavailable in AP mode.
+            if (!isApMode) {
+                // Category 9: Virtual Private Network (VPN)
+                AccordionCategory(
+                    title = t("Virtual Private Network (VPN)"),
+                    subtitle = t("VPN client configurations"),
+                    isExpanded = expandedStates["vpn"] == true,
+                    onToggle = { expandedStates["vpn"] = !(expandedStates["vpn"] ?: false) },
+                    items = listOf(
+                        t("VPN Client Settings") to AdvancedVpn
+                    ),
+                    onItemClick = onNavigateToPage
+                )
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
         }

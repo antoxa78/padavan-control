@@ -94,7 +94,10 @@ interface PadavanApiService {
 
     @FormUrlEncoded
     @POST("start_apply.htm")
-    suspend fun applySettings(@retrofit2.http.FieldMap fields: Map<String, String>): Response<String>
+    suspend fun applySettings(
+        @retrofit2.http.FieldMap fields: Map<String, String>,
+        @retrofit2.http.Header("Custom-Read-Timeout") readTimeout: String? = null
+    ): Response<String>
 
     @FormUrlEncoded
     @POST("aidisk/getsharearray.asp")

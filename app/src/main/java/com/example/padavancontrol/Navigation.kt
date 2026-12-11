@@ -78,6 +78,7 @@ import com.example.padavancontrol.data.t
 import androidx.compose.material.icons.filled.Router
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import com.example.padavancontrol.ui.screens.SplashLoadingScreen
@@ -86,6 +87,7 @@ import com.example.padavancontrol.network.RetrofitClient
 import com.example.padavancontrol.ui.viewmodels.AppViewModelFactory
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import kotlinx.coroutines.flow.firstOrNull
 
 /**
  * Lazily resolves activity-scoped ViewModels. This keeps every ViewModel
@@ -202,6 +204,24 @@ fun MainNavigationContent(
         }
     }
 
+    // Padavan uses sw_mode 3 for Access Point mode and 1/4 for router modes.
+    // The drawer hides settings that cannot work while the router is bridged.
+    // Null until the operation mode has been read from the router.
+    var isApMode by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val onLoginScreen = currentKey == Login
+    LaunchedEffect(onLoginScreen, repository) {
+        if (onLoginScreen) {
+            isApMode = null
+            return@LaunchedEffect
+        }
+        repository.getAdminConfig("Advanced_OperationMode_Content.asp")
+            .firstOrNull()
+            ?.getOrNull()
+            ?.let { config ->
+                isApMode = config.opMode == "3"
+            }
+    }
+
     LaunchedEffect(credentialStore, backStack) {
         RetrofitClient.unauthorizedEvents.collect {
             // A wrong password during login is not an expired session. Do not
@@ -239,7 +259,8 @@ fun MainNavigationContent(
                             backStack.add(pageKey)
                         }
                     },
-                    showUsbApplications = showUsbApplications
+                    showUsbApplications = showUsbApplications,
+                    isApMode = isApMode == true
                 )
             }
         }
@@ -334,6 +355,7 @@ fun MainNavigationContent(
                 entry<Dashboard> {
                     DashboardScreen(
                         viewModel = vms.dashboard,
+                        isApMode = isApMode,
                         onNavigateToShellConsole = {
                             backStack.add(ShellConsole)
                         },

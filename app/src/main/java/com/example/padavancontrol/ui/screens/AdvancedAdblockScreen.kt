@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,11 +23,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,7 +74,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,7 +104,6 @@ fun AdvancedAdblockScreen(
     var pauseMinutes by remember { mutableIntStateOf(60) }
     var scheduleError by remember { mutableStateOf<String?>(null) }
     var sourceError by remember { mutableStateOf<String?>(null) }
-    var wildcardError by remember { mutableStateOf<String?>(null) }
 
     var updateHourText by remember(uiState.config.updateHour) {
         mutableStateOf(uiState.config.updateHour.toString())
@@ -115,9 +122,6 @@ fun AdvancedAdblockScreen(
     val config = uiState.config
     val nowSeconds = System.currentTimeMillis() / 1000
     val isPaused = uiState.status.pausedUntil > nowSeconds
-    val wildcardRegex = remember {
-        Regex("^(\\*\\.)?[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$")
-    }
 
     fun validateAndSyncConfig(): Boolean {
         val hour = updateHourText.trim().toIntOrNull()
@@ -137,17 +141,10 @@ fun AdvancedAdblockScreen(
             }
             ?.let { t("Extra source must start with http:// or https://:") + " $it" }
 
-        wildcardError = uiState.config.wildcardDomains
-            .lineSequence()
-            .map { it.trim() }
-            .firstOrNull { line ->
-                line.isNotEmpty() &&
-                    !line.startsWith("#") &&
-                    !wildcardRegex.matches(line)
-            }
-            ?.let { t("Wildcard line is not a valid domain:") + " $it" }
-
-        val valid = scheduleError == null && sourceError == null && wildcardError == null
+        // Wildcard entries are passed to the router as-is. Padavan accepts
+        // patterns such as example.com, *.example.com and ad*example.com, so
+        // client-side domain validation must not block saving the form.
+        val valid = scheduleError == null && sourceError == null
         if (valid && hour != null && minute != null) {
             viewModel.updateConfig(
                 uiState.config.copy(
@@ -322,7 +319,7 @@ fun AdvancedAdblockScreen(
                             onResume = { viewModel.resume() }
                         )
 
-                        AdblockSection(title = t("General"), icon = Icons.Default.Info) {
+                        AdblockSection(title = t("General"), icon = Icons.Default.Tune) {
                             AdblockSwitchRow(
                                 title = t("Adblock enabled"),
                                 checked = config.enabled,
@@ -330,6 +327,8 @@ fun AdvancedAdblockScreen(
                                     viewModel.updateConfig(config.copy(enabled = it))
                                 }
                             )
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
                             AdblockDropdown(
                                 label = t("Update interval"),
@@ -365,7 +364,7 @@ fun AdvancedAdblockScreen(
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     isError = scheduleError != null,
-                                    modifier = Modifier.width(110.dp)
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Text(":", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                                 OutlinedTextField(
@@ -378,7 +377,7 @@ fun AdvancedAdblockScreen(
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     isError = scheduleError != null,
-                                    modifier = Modifier.width(110.dp)
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                             scheduleError?.let {
@@ -401,7 +400,7 @@ fun AdvancedAdblockScreen(
                             onClear = { viewModel.clearPresets() }
                         )
 
-                        AdblockSection(title = t("Extra source URLs"), icon = Icons.Default.Add) {
+                        AdblockSection(title = t("Extra source URLs"), icon = Icons.Default.Link) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -424,11 +423,21 @@ fun AdvancedAdblockScreen(
                             }
 
                             if (config.extraSources.isEmpty()) {
-                                Text(
-                                    text = t("No extra source URLs."),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .padding(12.dp)
+                                ) {
+                                    Text(
+                                        text = t("No extra source URLs."),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.sp
+                                    )
+                                }
                             } else {
                                 config.extraSources.forEachIndexed { index, source ->
                                     Row(
@@ -473,40 +482,7 @@ fun AdvancedAdblockScreen(
                             )
                         }
 
-                        AdblockSection(title = t("Custom rules"), icon = Icons.Default.Info) {
-                            AdblockTextArea(
-                                label = t("Custom blocked domains (one per line)"),
-                                value = config.customDomains,
-                                placeholder = "example.com",
-                                onValueChange = { viewModel.updateConfig(config.copy(customDomains = it.take(16384))) }
-                            )
-                            AdblockTextArea(
-                                label = t("Allowed domains (never block, one per line)"),
-                                value = config.allowedDomains,
-                                placeholder = "example.com",
-                                onValueChange = { viewModel.updateConfig(config.copy(allowedDomains = it.take(16384))) }
-                            )
-                            AdblockTextArea(
-                                label = t("Wildcard blocked domains (domain and all subdomains)"),
-                                value = config.wildcardDomains,
-                                placeholder = "doubleclick.net",
-                                onValueChange = {
-                                    viewModel.updateConfig(config.copy(wildcardDomains = it.take(16384)))
-                                    wildcardError = null
-                                },
-                                isError = wildcardError != null
-                            )
-                            wildcardError?.let {
-                                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                            }
-                            Text(
-                                text = t("Wildcard entries block the domain and every subdomain. They are applied when you press Update list."),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp
-                            )
-                        }
-
-                        AdblockSection(title = t("DNS protection"), icon = Icons.Default.Info) {
+                        AdblockSection(title = t("DNS protection"), icon = Icons.Default.Dns) {
                             AdblockSwitchRow(
                                 title = t("Block DNS-over-HTTPS providers"),
                                 subtitle = t("Blocks known DoH endpoints and the Firefox canary domain so clients use this resolver."),
@@ -534,25 +510,37 @@ fun AdvancedAdblockScreen(
                             )
                         }
 
-                        Button(
-                            onClick = { saveSettings() },
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = !uiState.isSaving,
-                            colors = ButtonDefaults.buttonColors(containerColor = ArcherTeal),
-                            shape = RoundedCornerShape(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(t("Save settings"), color = Color.White, fontWeight = FontWeight.Bold)
-                        }
+                            Button(
+                                onClick = { saveSettings() },
+                                modifier = Modifier.weight(1f),
+                                enabled = !uiState.isSaving,
+                                colors = ButtonDefaults.buttonColors(containerColor = ArcherTeal),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = t("Save settings"),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
 
-                        OutlinedButton(
-                            onClick = { updateList() },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !uiState.isSaving,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(t("Update list"))
+                            OutlinedButton(
+                                onClick = { updateList() },
+                                modifier = Modifier.weight(1f),
+                                enabled = !uiState.isSaving,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(t("Update list"), maxLines = 1)
+                            }
                         }
 
                         OutlinedButton(
@@ -561,6 +549,8 @@ fun AdvancedAdblockScreen(
                             enabled = !uiState.isSaving,
                             shape = RoundedCornerShape(12.dp)
                         ) {
+                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(t("Restore defaults"))
                         }
 
@@ -633,17 +623,29 @@ private fun AdblockStatusCard(
         else -> t("Enabled") to ArcherTeal
     }
 
-    AdblockSection(title = t("Status"), icon = Icons.Default.Info) {
+    AdblockSection(title = t("Status"), icon = Icons.Default.CheckCircle) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = if (config.enabled) t("DNS filtering is active") else t("DNS filtering is disabled"),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (config.enabled) t("DNS filtering is active") else t("DNS filtering is disabled"),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (isPaused) {
+                        t("Filtering is temporarily paused.")
+                    } else {
+                        t("Blocklist and DNS protection are running on the router.")
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = badge.first,
                 color = Color.White,
@@ -655,47 +657,80 @@ private fun AdblockStatusCard(
             )
         }
 
-        val lastUpdate = status.lastUpdate.ifBlank { t("never") }
-        val lastAttempt = status.lastAttempt.ifBlank { t("never") }
-        Text(
-            text = t("Last successful blocklist build:") + " $lastUpdate",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        AdblockInfoRow(
+            label = t("Last build"),
+            value = status.lastUpdate.ifBlank { t("never") }
         )
-        Text(
-            text = t("Last attempt:") + " $lastAttempt",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp
+        AdblockInfoRow(
+            label = t("Last attempt"),
+            value = status.lastAttempt.ifBlank { t("never") }
         )
-        if (status.blockedStats.isNotBlank()) {
-            Text(
-                text = status.blockedStats,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
-            )
+        if (status.scheduleSummary.isNotBlank()) {
+            AdblockInfoRow(label = t("Schedule"), value = status.scheduleSummary)
         }
         if (status.domainStatus.isNotBlank()) {
-            Text(
-                text = status.domainStatus,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
-            )
+            AdblockInfoRow(label = t("Domains"), value = status.domainStatus)
         }
-        if (status.scheduleSummary.isNotBlank()) {
-            Text(
-                text = status.scheduleSummary,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
-            )
+        if (status.blockedStats.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        RoundedCornerShape(8.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = status.blockedStats,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
         if (status.configDirty) {
-            Text(
-                text = t("Settings saved. Press Update list to rebuild the blocklist."),
-                color = Color(0xFFB26A00),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = Color(0xFFB26A00),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = t("Settings saved. Press Update list to rebuild the blocklist."),
+                    color = Color(0xFFB26A00),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun AdblockInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            modifier = Modifier.weight(0.42f)
+        )
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            modifier = Modifier.weight(0.58f)
+        )
     }
 }
 
@@ -709,22 +744,41 @@ private fun AdblockPauseCard(
     onPause: () -> Unit,
     onResume: () -> Unit
 ) {
-    AdblockSection(title = t("Pause filtering"), icon = Icons.Default.Info) {
+    AdblockSection(title = t("Pause filtering"), icon = Icons.Default.PauseCircle) {
         if (isPaused) {
             val until = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                 .format(Date(pausedUntil * 1000))
-            Text(
-                text = t("Filtering is paused until") + " $until.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
-            )
-            Button(
-                onClick = onResume,
-                enabled = enabled,
-                colors = ButtonDefaults.buttonColors(containerColor = ArcherTeal),
-                shape = RoundedCornerShape(12.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(t("Resume filtering now"), color = Color.White, fontWeight = FontWeight.Bold)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = t("Paused until") + " $until",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = t("Filtering resumes automatically when the pause expires."),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp
+                    )
+                }
+                Button(
+                    onClick = onResume,
+                    enabled = enabled,
+                    colors = ButtonDefaults.buttonColors(containerColor = ArcherTeal),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(t("Resume"), color = Color.White, fontWeight = FontWeight.Bold)
+                }
             }
         } else {
             Text(
@@ -732,13 +786,18 @@ private fun AdblockPauseCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp
             )
+            Text(
+                text = t("Pause for"),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AdblockDropdown(
-                    label = t("Pause for"),
+                    label = null,
                     value = pauseLabel(pauseMinutes),
                     options = listOf(
                         "15" to t("15 minutes"),
@@ -758,6 +817,12 @@ private fun AdblockPauseCard(
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB26A00)),
                     shape = RoundedCornerShape(12.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.Pause,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(t("Pause"), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
@@ -781,36 +846,50 @@ private fun AdblockPresetsCard(
     onClear: () -> Unit
 ) {
     val enabledCount = sources.count { it.enabled }
-    AdblockSection(title = t("Preset sources"), icon = Icons.Default.Info) {
+    AdblockSection(title = t("Preset sources"), icon = Icons.AutoMirrored.Filled.List) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = if (sources.isEmpty()) {
-                    t("No preset sources reported by the router.")
-                } else {
-                    "$enabledCount / ${sources.size} " + t("selected")
-                },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = onDefaults, enabled = enabled && sources.isNotEmpty()) {
-                Text(t("Defaults"), fontSize = 12.sp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (sources.isEmpty()) {
+                        t("No preset sources reported by the router.")
+                    } else {
+                        "$enabledCount / ${sources.size} " + t("selected")
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = t("Preset lists are downloaded during an update."),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp
+                )
             }
-            TextButton(onClick = onClear, enabled = enabled && sources.isNotEmpty()) {
-                Text(t("Clear"), fontSize = 12.sp)
+            if (sources.isNotEmpty()) {
+                TextButton(onClick = onToggleExpanded) {
+                    Text(if (expanded) t("Hide") else t("Show"), fontSize = 12.sp)
+                }
             }
-            TextButton(onClick = onToggleExpanded, enabled = sources.isNotEmpty()) {
-                Text(if (expanded) t("Hide") else t("Show"), fontSize = 12.sp)
+        }
+
+        if (sources.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onDefaults, enabled = enabled) {
+                    Text(t("Defaults"), fontSize = 12.sp)
+                }
+                TextButton(onClick = onClear, enabled = enabled) {
+                    Text(t("Clear"), fontSize = 12.sp)
+                }
             }
         }
 
         if (expanded && sources.isNotEmpty()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             Text(
-                text = t("Preset lists are downloaded during an update. Uncheck a source to remove it from the next build."),
+                text = t("Uncheck a source to remove it from the next build."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp
             )
@@ -953,7 +1032,7 @@ private fun AdblockSwitchRow(
 
 @Composable
 private fun AdblockDropdown(
-    label: String,
+    label: String?,
     value: String,
     options: List<Pair<String, String>>,
     modifier: Modifier = Modifier,
@@ -962,7 +1041,9 @@ private fun AdblockDropdown(
     var expanded by remember { mutableStateOf(false) }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        if (label != null) {
+            Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
         Box(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -989,30 +1070,6 @@ private fun AdblockDropdown(
             }
         }
     }
-}
-
-@Composable
-private fun AdblockTextArea(
-    label: String,
-    value: String,
-    placeholder: String,
-    onValueChange: (String) -> Unit,
-    isError: Boolean = false
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label, fontSize = 12.sp) },
-        placeholder = { Text(placeholder) },
-        minLines = 4,
-        maxLines = 8,
-        isError = isError,
-        textStyle = androidx.compose.ui.text.TextStyle(
-            fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp
-        ),
-        modifier = Modifier.fillMaxWidth()
-    )
 }
 
 private fun intervalLabel(value: String): String = when (value) {

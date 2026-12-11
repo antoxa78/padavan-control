@@ -649,6 +649,37 @@ object PadavanResponseParser {
         }
     }
 
+    /**
+     * Radio groups reuse one `name` across several `<input>` tags. The first
+     * tag is not necessarily the selected one, so look for the checked input
+     * before falling back to [extractValue].
+     */
+    private fun extractCheckedRadioValue(html: String, name: String): String {
+        if (name.isEmpty()) return ""
+        val inputPattern = cachedPattern("<input\\b[^>]*>", Pattern.CASE_INSENSITIVE)
+        val namePattern = cachedPattern(
+            "name\\s*=\\s*[\"']?${Regex.escape(name)}[\"']?(?=\\s|/?>)",
+            Pattern.CASE_INSENSITIVE
+        )
+        val valuePattern = cachedPattern(
+            "value=(?:[\"']([^\"']*)[\"']|([^\"'>\\s]*))",
+            Pattern.CASE_INSENSITIVE
+        )
+        val checkedPattern = cachedPattern("\\bchecked\\b", Pattern.CASE_INSENSITIVE)
+
+        val inputs = inputPattern.matcher(html)
+        while (inputs.find()) {
+            val tag = inputs.group() ?: continue
+            if (!namePattern.matcher(tag).find()) continue
+            if (!checkedPattern.matcher(tag).find()) continue
+            val value = valuePattern.matcher(tag)
+            if (value.find()) {
+                return value.group(1) ?: value.group(2) ?: ""
+            }
+        }
+        return ""
+    }
+
     fun extractValue(html: String, name: String): String {
         if (name.isEmpty()) return ""
         // Optimized linear parsing
@@ -1969,9 +2000,13 @@ object PadavanResponseParser {
         val watchdogCpu = extractBoolOrKeep(html, "watchdog_cpu", existingConfig.watchdogCpu)
         
         val opMode = if (html.contains("sw_mode", ignoreCase = true)) {
-            extractValueOrKeep(html, "sw_mode", existingConfig.opMode)
+            extractCheckedRadioValue(html, "sw_mode").ifEmpty {
+                extractValueOrKeep(html, "sw_mode", existingConfig.opMode)
+            }
         } else {
-            extractValueOrKeep(html, "op_mode", existingConfig.opMode)
+            extractCheckedRadioValue(html, "op_mode").ifEmpty {
+                extractValueOrKeep(html, "op_mode", existingConfig.opMode)
+            }
         }
         val btnWpsShort = extractValueOrKeep(html, "ez_action_short", existingConfig.btnWpsShort)
         val btnWpsLong = extractValueOrKeep(html, "ez_action_long", existingConfig.btnWpsLong)

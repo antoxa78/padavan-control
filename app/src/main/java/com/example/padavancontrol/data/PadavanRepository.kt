@@ -1404,9 +1404,11 @@ class DefaultPadavanRepository(
                 fields["adblock_update_min"] = config.updateMinute.toString()
                 fields["adblock_presets"] = config.presetMask.toString()
                 fields["adblock_extra_sources"] = config.extraSources.joinToString("\n")
-                fields["adblock_custom"] = config.customDomains
-                fields["adblock_allow"] = config.allowedDomains
-                fields["adblock_wildcard"] = config.wildcardDomains
+                // The custom/allow/wildcard domain editors were removed from
+                // the app. Do not resend values loaded from the router: a
+                // stale or malformed wildcard line can make the firmware
+                // reject the whole save. Omitting the fields leaves the
+                // router's existing rules untouched.
                 fields["adblock_doh_block"] = if (config.blockDoh) "1" else "0"
                 fields["adblock_dns_redirect"] = if (config.dnsRedirect) "1" else "0"
                 fields["adblock_rebind"] = if (config.rejectRebind) "1" else "0"
@@ -1414,7 +1416,15 @@ class DefaultPadavanRepository(
             if (pauseMinutes != null) {
                 fields["adblock_pause_minutes"] = pauseMinutes.toString()
             }
-            applySettingsAndVerify(fields)
+            // The adblock scripts restart the resolver and may take much
+            // longer than the default five-second read timeout. A list rebuild
+            // downloads and merges several blocklists, so give it more room.
+            val readTimeoutMs = if (actionScript == "adblock_update.sh") {
+                180_000L
+            } else {
+                60_000L
+            }
+            applySettingsAndVerify(fields, readTimeoutMs = readTimeoutMs)
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -2224,10 +2234,11 @@ class DefaultPadavanRepository(
      */
     private suspend fun applySettingsAndVerify(
         fields: Map<String, String>,
-        requireGroupRestartCommit: Boolean = false
+        requireGroupRestartCommit: Boolean = false,
+        readTimeoutMs: Long? = null
     ): Boolean {
         return try {
-            val response = getService().applySettings(fields)
+            val response = getService().applySettings(fields, readTimeoutMs?.toString())
             if (!response.isSuccessful) return false
 
             val body = response.body().orEmpty()

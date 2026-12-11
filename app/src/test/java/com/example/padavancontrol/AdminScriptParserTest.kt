@@ -100,6 +100,20 @@ class AdminScriptParserTest : ParserTestBase() {
     }
 
     @Test
+    fun testOperationModeUsesCheckedRadio() {
+        val html = """
+            <form>
+                <input type="radio" name="sw_mode" value="1">
+                <input type="radio" name="sw_mode" value="4">
+                <input type="radio" name="sw_mode" value="3" checked>
+            </form>
+        """.trimIndent()
+
+        val config = PadavanResponseParser.parseAdminConfig(html, AdminConfig(opMode = "1"))
+        assertEquals("3", config.opMode)
+    }
+
+    @Test
     fun testAdminConfigDefaultValues() {
         val config = AdminConfig()
         assertEquals("Router", config.deviceName)

@@ -79,6 +79,7 @@ fun DashboardScreen(
     onNavigateToShellConsole: () -> Unit,
     onNavigateToLogViewer: () -> Unit,
     onMenuClick: () -> Unit,
+    isApMode: Boolean? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -124,11 +125,33 @@ fun DashboardScreen(
                 title = {
                     Column {
                         Text(routerTitle, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                        Text(
-                            uiState.routerIp,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                uiState.routerIp,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (isApMode != null) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                val modeColor = if (isApMode) {
+                                    Color(0xFFB26A00)
+                                } else {
+                                    ArcherTeal
+                                }
+                                Text(
+                                    text = if (isApMode) t("AP mode") else t("Router mode"),
+                                    color = modeColor,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(
+                                            modeColor.copy(alpha = 0.12f),
+                                            RoundedCornerShape(50)
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                 },
                 actions = {
