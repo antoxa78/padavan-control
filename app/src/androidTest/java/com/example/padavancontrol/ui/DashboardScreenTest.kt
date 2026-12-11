@@ -68,7 +68,6 @@ class DashboardScreenTest {
             PadavanControlTheme {
                 DashboardScreen(
                     viewModel = viewModel,
-                    onNavigateToSettings = {},
                     onNavigateToShellConsole = {},
                     onNavigateToLogViewer = {},
                     onMenuClick = {}

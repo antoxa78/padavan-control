@@ -26,7 +26,6 @@ import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Warning
@@ -77,7 +76,6 @@ import com.example.padavancontrol.ui.viewmodels.DashboardViewModel
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
-    onNavigateToSettings: () -> Unit,
     onNavigateToShellConsole: () -> Unit,
     onNavigateToLogViewer: () -> Unit,
     onMenuClick: () -> Unit,
@@ -138,13 +136,6 @@ fun DashboardScreen(
                         Icon(
                             Icons.Filled.Refresh,
                             contentDescription = "Refresh",
-                            tint = ArcherTeal
-                        )
-                    }
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(
-                            Icons.Filled.Settings,
-                            contentDescription = t("Settings"),
                             tint = ArcherTeal
                         )
                     }

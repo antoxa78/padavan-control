@@ -3,13 +3,13 @@ package com.example.padavancontrol
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -215,7 +215,10 @@ fun MainNavigationContent(
         }
     }
 
-    val showBottomBar = currentKey == Dashboard || currentKey == Devices || currentKey == Traffic || currentKey == HardwareInfo || currentKey == Settings
+    val showBottomBar = currentKey == Dashboard || currentKey == Devices || currentKey == Traffic || currentKey == HardwareInfo
+    // Settings lives in the hamburger drawer, but it is still a top-level
+    // screen, so the drawer must remain reachable while it is open.
+    val showAppDrawer = showBottomBar || currentKey == Settings
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -226,13 +229,15 @@ fun MainNavigationContent(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = showBottomBar,
+        gesturesEnabled = showAppDrawer,
         drawerContent = {
-            if (showBottomBar) {
+            if (showAppDrawer) {
                 AdvancedSidebarContent(
                     onNavigateToPage = { pageKey ->
                         scope.launch { drawerState.close() }
-                        backStack.add(pageKey)
+                        if (pageKey != currentKey) {
+                            backStack.add(pageKey)
+                        }
                     },
                     showUsbApplications = showUsbApplications
                 )
@@ -284,21 +289,18 @@ fun MainNavigationContent(
                         icon = { Icon(Icons.Filled.Router, contentDescription = t("Hardware")) },
                         label = { Text(t("Hardware")) }
                     )
-                    NavigationBarItem(
-                        selected = currentKey == Settings,
-                        onClick = {
-                            if (currentKey != Settings) {
-                                backStack.add(Settings)
-                            }
-                        },
-                        icon = { Icon(Icons.Filled.Settings, contentDescription = t("Settings")) },
-                        label = { Text(t("Settings")) }
-                    )
                 }
             }
         }
     ) { innerPadding ->
-        Column(modifier = Modifier.padding(innerPadding)) {
+        Column(
+            modifier = Modifier
+                .padding(innerPadding)
+                // The scaffold already applied the status/navigation bar insets.
+                // Consume them so nested screen scaffolds and top app bars do
+                // not add the same padding a second time.
+                .consumeWindowInsets(innerPadding)
+        ) {
             BreadcrumbBar(
                 backStack = backStack,
                 onNavigateToKey = { key ->
@@ -332,9 +334,6 @@ fun MainNavigationContent(
                 entry<Dashboard> {
                     DashboardScreen(
                         viewModel = vms.dashboard,
-                        onNavigateToSettings = {
-                            backStack.add(Settings)
-                        },
                         onNavigateToShellConsole = {
                             backStack.add(ShellConsole)
                         },
@@ -460,7 +459,7 @@ fun MainNavigationContent(
                 entry<UsbPrinter> { AdvancedUsbScreen("Printer", viewModel = vms.advancedUsb, onNavigateBack = { backStack.removeLastOrNull() }, modifier = Modifier) }
                 
                 // Administration
-                entry<AdminSystem> { AdvancedAdminScreen("System", viewModel = vms.advancedAdmin, repository = repository, onNavigateBack = { backStack.removeLastOrNull() }, settingsDataStore = settingsDataStore, modifier = Modifier) }
+                entry<AdminSystem> { AdvancedAdminScreen("System", viewModel = vms.advancedAdmin, repository = repository, onNavigateBack = { backStack.removeLastOrNull() }, modifier = Modifier) }
                 entry<AdminServices> { AdvancedAdminScreen("Services", viewModel = vms.advancedAdmin, repository = repository, onNavigateBack = { backStack.removeLastOrNull() }, onNavigateToTtydWebShell = { backStack.add(TtydWebShell) }, modifier = Modifier) }
                 entry<AdminOpMode> { AdvancedAdminScreen("OpMode", viewModel = vms.advancedAdmin, repository = repository, onNavigateBack = { backStack.removeLastOrNull() }, modifier = Modifier) }
                 entry<AdminFirmware> { AdvancedAdminScreen("Firmware", viewModel = vms.advancedAdmin, repository = repository, onNavigateBack = { backStack.removeLastOrNull() }, modifier = Modifier) }

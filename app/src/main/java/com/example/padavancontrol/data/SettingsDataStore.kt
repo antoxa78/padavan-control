@@ -157,20 +157,4 @@ class SettingsDataStore(private val applicationContext: Context) {
             )
         }
 
-    // ─── App Language Mode ─────────────────────────────────────────
-
-    private val appLanguageModeKey = stringPreferencesKey("app_language_mode")
-
-    suspend fun saveAppLanguageMode(mode: String) {
-        applicationContext.dataStore.edit { prefs ->
-            prefs[appLanguageModeKey] = mode
-        }
-    }
-
-    fun getAppLanguageMode(): Flow<String> =
-        applicationContext.dataStore.data.map { prefs ->
-            // Migrate legacy "EN" value to "EN_ALL"
-            val stored = prefs[appLanguageModeKey] ?: "EN_ALL"
-            if (stored == "EN") "EN_ALL" else stored
-        }
 }
