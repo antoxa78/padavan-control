@@ -1,6 +1,7 @@
 package com.example.padavancontrol.network
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -8,6 +9,9 @@ import org.junit.Test
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import javax.net.ssl.SSLSession
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
 
 class TofuTrustManagerTest {
 
@@ -59,6 +63,16 @@ class TofuTrustManagerTest {
         trustManager.checkServerTrusted(arrayOf(certificate), "RSA")
 
         assertEquals(1, pinStore.pins.size)
+    }
+
+    @Test
+    fun pinnedCertificateCannotAuthorizeADifferentHostname() {
+        val certificate = certificate("router1.pem")
+        trustManager.checkServerTrusted(arrayOf(certificate), "RSA")
+        val session = mock(SSLSession::class.java)
+        `when`(session.peerCertificates).thenReturn(arrayOf(certificate))
+        val verifier = buildTofuSslConfig(host, pinStore).hostnameVerifier
+        assertFalse(verifier.verify("another-router", session))
     }
 
     @Test

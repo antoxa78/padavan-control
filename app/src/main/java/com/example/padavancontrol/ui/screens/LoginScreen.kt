@@ -140,7 +140,6 @@ fun LoginScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.refreshCredentialsFromStore()
         viewModel.events.collect { event ->
             when (event) {
                 is LoginEvent.LoginSuccess -> onLoginSuccess()

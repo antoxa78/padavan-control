@@ -61,7 +61,8 @@ data class TrafficUiState(
 )
 
 class TrafficViewModel(
-    private val repository: PadavanRepository
+    private val repository: PadavanRepository,
+    private val elapsedMillis: () -> Long = android.os.SystemClock::elapsedRealtime
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TrafficUiState())
@@ -93,38 +94,35 @@ class TrafficViewModel(
                 repository.getTrafficStats().collect { result ->
                     result.onSuccess { stats ->
                         success = true
-                        val updatedStates = _uiState.value.interfaceStates.toMutableMap()
+                        val previousStates = _uiState.value.interfaceStates
+                        val updatedStates = mutableMapOf<String, InterfaceTrafficState>()
                         val availableKeys = stats.keys.toList()
-                        val now = System.currentTimeMillis()
+                        val now = elapsedMillis()
 
                         var selectedIface = _uiState.value.selectedInterface
-                        if (selectedIface == "WAN" && !availableKeys.contains("WAN") && availableKeys.isNotEmpty()) {
-                            selectedIface = availableKeys.find {
-                                it.equals("WAN", ignoreCase = true) ||
-                                it.contains("wan", ignoreCase = true) ||
-                                it.contains("apcli", ignoreCase = true)
-                            } ?: availableKeys.first()
+                        if (selectedIface !in stats) {
+                            selectedIface = availableKeys.find { it.equals("WAN", ignoreCase = true) }
+                                ?: availableKeys.find {
+                                    it.contains("wan", ignoreCase = true) ||
+                                        it.contains("apcli", ignoreCase = true)
+                                } ?: availableKeys.firstOrNull().orEmpty()
                         }
 
                         for ((key, pair) in stats) {
                             val rx = pair.first
                             val tx = pair.second
                             
-                            val prevState = updatedStates[key]
-                            val prevRx = prevState?.totalRxBytes ?: 0L
-                            val prevTx = prevState?.totalTxBytes ?: 0L
+                            val prevState = previousStates[key]
                             
                             var dlSpeed = 0.0
                             var ulSpeed = 0.0
                             
-                            if (lastTimestamp > 0 && now > lastTimestamp) {
+                            if (prevState != null && lastTimestamp > 0 && now > lastTimestamp) {
                                 val timeDiffSec = (now - lastTimestamp) / 1000.0
-                                if (rx >= prevRx && tx >= prevTx && prevRx > 0L) {
-                                    val rxDiff = rx - prevRx
-                                    val txDiff = tx - prevTx
-                                    dlSpeed = ((rxDiff * 8.0) / (1000.0 * 1000.0)) / timeDiffSec
-                                    ulSpeed = ((txDiff * 8.0) / (1000.0 * 1000.0)) / timeDiffSec
-                                }
+                                val rxDiff = (rx - prevState.totalRxBytes).coerceAtLeast(0L)
+                                val txDiff = (tx - prevState.totalTxBytes).coerceAtLeast(0L)
+                                dlSpeed = rxDiff * 8.0 / 1_000_000 / timeDiffSec
+                                ulSpeed = txDiff * 8.0 / 1_000_000 / timeDiffSec
                             }
                             
                             val dlHistory = (prevState?.rxHistory ?: emptyList()).toMutableList()

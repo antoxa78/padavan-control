@@ -37,7 +37,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        requestRuntimePermissions()
+        // Ask once per launch. A configuration change (rotation) must not
+        // re-open the permission prompt over an in-progress login form.
+        if (savedInstanceState == null) {
+            requestRuntimePermissions()
+        }
         observeMonitoringPreferences()
 
         enableEdgeToEdge()

@@ -57,17 +57,7 @@ class LoginViewModel(
         // certificate while keeping blind subnet scans on platform TLS.
         RouterDiscoveryService.configureCertificatePinStore(credentialStore)
 
-        val isOnboarded = credentialStore.isOnboardingCompleted()
-        val remembered = credentialStore.isRememberCredentials()
-        _uiState.update {
-            it.copy(
-                ipAddress = credentialStore.getRouterIp(),
-                username = credentialStore.getUsername(),
-                password = if (remembered) credentialStore.getPassword() else "",
-                rememberMe = remembered,
-                currentStep = if (isOnboarded) LoginStep.CREDENTIALS else LoginStep.SCANNING
-            )
-        }
+        refreshCredentialsFromStore()
     }
 
     fun updateIpAddress(value: String) {
@@ -75,21 +65,18 @@ class LoginViewModel(
     }
 
     /**
-     * Re-read credentials from the secure store when the login screen is
-     * shown. The view model is created once at app start, so after logout or
-     * an unauthorized event its in-memory password could otherwise still be
-     * displayed on the login form.
+     * Start a fresh login form at initialization or when the session ends.
+     * Recreating the Activity should preserve the user's in-progress form.
      */
     fun refreshCredentialsFromStore() {
         val isOnboarded = credentialStore.isOnboardingCompleted()
         val remembered = credentialStore.isRememberCredentials()
         _uiState.update {
-            it.copy(
+            LoginUiState(
                 ipAddress = credentialStore.getRouterIp(),
                 username = credentialStore.getUsername(),
                 password = if (remembered) credentialStore.getPassword() else "",
                 rememberMe = remembered,
-                isLoading = false,
                 currentStep = if (isOnboarded) LoginStep.CREDENTIALS else LoginStep.SCANNING
             )
         }
@@ -173,6 +160,7 @@ class LoginViewModel(
     }
 
     fun discoverRouter(context: Context) {
+        if (_uiState.value.isScanning) return
         val appContext = context.applicationContext
         viewModelScope.launch {
             if (!LocalNetworkAccess.isGranted(appContext)) {

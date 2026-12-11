@@ -1,5 +1,6 @@
 package com.example.padavancontrol.network
 
+import android.annotation.SuppressLint
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.cert.CertificateException
@@ -20,6 +21,11 @@ import javax.net.ssl.X509TrustManager
  * is then pinned; a later certificate for that host is rejected unless its
  * SHA-256 fingerprint matches the pin.
  */
+// Custom validation is required to trust a Padavan self-signed certificate on
+// first use. The platform trust manager still validates public certificates;
+// self-signed certificates must be currently valid and then match the
+// per-host SHA-256 pin, so this never becomes a trust-all manager.
+@SuppressLint("CustomX509TrustManager")
 internal class TofuTrustManager(
     private val expectedHost: String,
     private val pinStore: CertificatePinStore?
@@ -34,27 +40,27 @@ internal class TofuTrustManager(
             ?: throw IllegalStateException("No platform X509TrustManager available")
     }
 
-    @Synchronized
     override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
         val certificates = chain ?: throw CertificateException("No server certificate")
         if (certificates.isEmpty()) throw CertificateException("No server certificate")
 
-        try {
-            platformTrustManager.checkServerTrusted(certificates, authType)
-            return
-        } catch (_: CertificateException) {
-            // Self-signed or private CA. Fall back to the per-host pin below.
-        }
-
         val host = expectedHost.lowercase()
+        certificates[0].checkValidity()
         val fingerprint = certificates[0].sha256Fingerprint()
-        val storedPin = pinStore?.getCertificatePin(host)
-
-        when {
-            pinStore == null -> throw CertificateException("Untrusted certificate for $host")
-            storedPin == null -> pinStore.saveCertificatePin(host, fingerprint)
-            !storedPin.equals(fingerprint, ignoreCase = true) ->
-                throw CertificateException("Pinned certificate mismatch for $host")
+        synchronized(pinLock) {
+            val storedPin = pinStore?.getCertificatePin(host)
+            if (storedPin != null) {
+                if (!storedPin.equals(fingerprint, ignoreCase = true)) {
+                    throw CertificateException("Pinned certificate mismatch for $host")
+                }
+                return
+            }
+            try {
+                platformTrustManager.checkServerTrusted(certificates, authType)
+            } catch (e: CertificateException) {
+                if (pinStore == null) throw e
+                pinStore.saveCertificatePin(host, fingerprint)
+            }
         }
     }
 
@@ -64,6 +70,11 @@ internal class TofuTrustManager(
     }
 
     override fun getAcceptedIssuers(): Array<X509Certificate> = platformTrustManager.acceptedIssuers
+
+    private companion object {
+        // Discovery and the API client can create independent trust managers.
+        val pinLock = Any()
+    }
 }
 
 internal data class TofuSslConfig(
@@ -82,6 +93,7 @@ internal fun buildTofuSslConfig(
 
     val defaultHostnameVerifier = HttpsURLConnection.getDefaultHostnameVerifier()
     val hostnameVerifier = HostnameVerifier { hostname, session ->
+        if (!hostname.equals(host, ignoreCase = true)) return@HostnameVerifier false
         val certificate = session.peerCertificates
             .filterIsInstance<X509Certificate>()
             .firstOrNull()

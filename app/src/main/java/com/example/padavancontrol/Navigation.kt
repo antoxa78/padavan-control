@@ -209,6 +209,7 @@ fun MainNavigationContent(
             if (backStack.lastOrNull() == Login) return@collect
 
             credentialStore.clearCredentials()
+            vms.login.refreshCredentialsFromStore()
             backStack.clear()
             backStack.add(Login)
         }
@@ -378,6 +379,7 @@ fun MainNavigationContent(
                         viewModel = vms.settings,
                         onLogout = {
                             credentialStore.clearCredentials()
+                            vms.login.refreshCredentialsFromStore()
                             backStack.clear()
                             backStack.add(Login)
                         },

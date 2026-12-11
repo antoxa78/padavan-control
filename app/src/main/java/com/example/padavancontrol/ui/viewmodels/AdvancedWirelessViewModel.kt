@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.padavancontrol.data.PadavanRepository
 import com.example.padavancontrol.data.models.WirelessConfig
 import com.example.padavancontrol.data.models.WifiNetwork
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -36,11 +37,17 @@ class AdvancedWirelessViewModel(
     private val _toastMessage = MutableSharedFlow<String>()
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
 
+    private var loadJob: Job? = null
+    private var loadedTarget: Pair<String, Boolean>? = null
+
     fun loadConfig(page: String, is5GHz: Boolean) {
+        loadJob?.cancel()
+        loadedTarget = null
         _uiState.update { it.copy(isLoading = true, loadProgress = 0.2f, loadStatus = "Fetching Wireless configuration...", errorMessage = null, saveSuccess = false) }
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             repository.getWirelessConfig(page, is5GHz).collect { result ->
                 result.onSuccess { config ->
+                    loadedTarget = page to is5GHz
                     _uiState.update { it.copy(config = config, loadProgress = 1.0f, loadStatus = "Wireless settings loaded.", isLoading = false) }
                 }
                 result.onFailure { exception ->
@@ -61,9 +68,11 @@ class AdvancedWirelessViewModel(
     }
 
     fun saveConfig(page: String, is5GHz: Boolean) {
+        val state = _uiState.value
+        if (loadedTarget != (page to is5GHz) || state.isSaving) return
         _uiState.update { it.copy(isSaving = true, errorMessage = null, saveSuccess = false) }
         viewModelScope.launch {
-            val success = repository.saveWirelessConfig(page, _uiState.value.config, is5GHz)
+            val success = repository.saveWirelessConfig(page, state.config, is5GHz)
             if (success) {
                 _uiState.update { it.copy(isSaving = false, saveSuccess = true) }
                 _toastMessage.emit("Settings applied successfully.")

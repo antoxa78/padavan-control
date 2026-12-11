@@ -7,6 +7,16 @@ Source copied from the patched fork:
 - Latest signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.9-fixes
 - Previous release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.8-ui
 
+## Unreleased audit fixes
+
+- Wireless settings: switching between 2.4 GHz and 5 GHz now cancels the previous load, ignores stale responses, and refuses to apply a form that was loaded for a different band/page.
+- Traffic monitor: upload speed is no longer forced to zero when download bytes are zero; rate calculation uses monotonic elapsed time; interfaces that disappear from a new sample are dropped and selection falls back to WAN or the first available interface.
+- Login: rotating or recreating the screen no longer resets the manual-IP form. Credentials are refreshed from secure storage on logout or HTTP 401 instead of on every recomposition, and runtime permissions are requested only on first launch, not on rotation.
+- ttyd web shell: navigation is restricted to the terminal's origin and local file/content access is disabled.
+- TOFU HTTPS: self-signed certificates must be currently valid, stay bound to the requested host, and are pinned under a shared lock so discovery and API clients cannot race; platform-trusted chains are still validated normally.
+- Tooling: Gradle 9.9.4, Kotlin 2.5.0, Mockito 5.25.0, Compose BOM 2026.12.00 and Biometric 1.4.0; lint is clean.
+- Added unit regressions for the wireless band switch and traffic calculations, and a rotation regression for the login form; the phone UI login test no longer needs a device-wide permission grant.
+
 ## 1.2.9-fixes
 
 Same release key as 1.2.8-ui, so this installs as an update without clearing data.

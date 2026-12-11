@@ -40,7 +40,7 @@ class TrafficViewModelTest {
 
     @Test
     fun testInitialStateAndCalculations() = runTest(testDispatcher) {
-        val vm = TrafficViewModel(repository)
+        val vm = TrafficViewModel(repository) { 1000L + testDispatcher.scheduler.currentTime }
         viewModel = vm
         vm.setPollingEnabled(true)
 
@@ -53,6 +53,31 @@ class TrafficViewModelTest {
         assertEquals(1, state.downloadHistory.size)
         assertEquals(1, state.uploadHistory.size)
 
+        vm.onCleared()
+    }
+
+    @Test
+    fun uploadOnlyInterfaceIsMeasuredAndRemovedInterfacesAreDiscarded() = runTest(testDispatcher) {
+        val wan = "WAN" to (20L to 30L)
+        whenever(repository.getTrafficStats()).thenReturn(
+            flowOf(Result.success(mapOf(wan, "Guest" to (0L to 3000L)))),
+            flowOf(Result.success(mapOf(wan, "Guest" to (0L to 12000L)))),
+            flowOf(Result.success(mapOf(wan)))
+        )
+        val vm = TrafficViewModel(repository) { 1000L + testDispatcher.scheduler.currentTime }
+        viewModel = vm
+        vm.setPollingEnabled(true)
+        testDispatcher.scheduler.runCurrent()
+        vm.selectInterface("Guest")
+        testDispatcher.scheduler.advanceTimeBy(2000)
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(0.036, vm.uiState.value.currentUploadSpeed, 0.000001)
+
+        testDispatcher.scheduler.advanceTimeBy(2000)
+        testDispatcher.scheduler.runCurrent()
+        assertEquals("WAN", vm.uiState.value.selectedInterface)
+        assertEquals(setOf("WAN"), vm.uiState.value.interfaceStates.keys)
+        assertEquals(30L, vm.uiState.value.totalUploadBytes)
         vm.onCleared()
     }
 }
