@@ -196,7 +196,7 @@ fun MainNavigationContent(
     val backStack = rememberNavBackStack(startKey)
     val currentKey = backStack.lastOrNull()
 
-    var showUsbApplications by remember { mutableStateOf(true) }
+    var showUsbApplications by remember { mutableStateOf(false) }
     LaunchedEffect(currentKey, repository) {
         if (currentKey == Login) return@LaunchedEffect
         repository.getUsbCapabilities()?.let { capabilities ->
@@ -206,12 +206,14 @@ fun MainNavigationContent(
 
     // Padavan uses sw_mode 3 for Access Point mode and 1/4 for router modes.
     // The drawer hides settings that cannot work while the router is bridged.
-    // Null until the operation mode has been read from the router.
-    var isApMode by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // Defaults to router mode until the operation mode has been read from the router;
+    // if the fetch fails it stays at the safe default so WAN/firewall/VPN items
+    // are not shown for an AP-mode router by mistake.
+    var isApMode by rememberSaveable { mutableStateOf(false) }
     val onLoginScreen = currentKey == Login
     LaunchedEffect(onLoginScreen, repository) {
         if (onLoginScreen) {
-            isApMode = null
+            isApMode = false
             return@LaunchedEffect
         }
         repository.getAdminConfig("Advanced_OperationMode_Content.asp")

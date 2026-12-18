@@ -69,7 +69,11 @@ class AdvancedWirelessViewModel(
 
     fun saveConfig(page: String, is5GHz: Boolean) {
         val state = _uiState.value
-        if (loadedTarget != (page to is5GHz) || state.isSaving) return
+        if (state.isSaving) return
+        if (loadedTarget != (page to is5GHz)) {
+            _uiState.update { it.copy(errorMessage = "Wireless settings were not loaded for this page. Reload before applying.") }
+            return
+        }
         _uiState.update { it.copy(isSaving = true, errorMessage = null, saveSuccess = false) }
         viewModelScope.launch {
             val success = repository.saveWirelessConfig(page, state.config, is5GHz)

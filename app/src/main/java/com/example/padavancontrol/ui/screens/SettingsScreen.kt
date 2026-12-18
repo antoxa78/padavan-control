@@ -212,14 +212,31 @@ fun SettingsScreen(
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    TextButton(
-                        onClick = {
-                            viewModel.resetCertificateTrust()
+                    var certResetError by remember { mutableStateOf<String?>(null) }
+
+                    LaunchedEffect(certResetError) {
+                        if (certResetError != null) {
                             Toast.makeText(
                                 context,
-                                t("Trusted HTTPS certificates cleared."),
+                                certResetError,
                                 Toast.LENGTH_SHORT
                             ).show()
+                        }
+                    }
+
+                    TextButton(
+                        onClick = {
+                            certResetError = null
+                            try {
+                                viewModel.resetCertificateTrust()
+                                Toast.makeText(
+                                    context,
+                                    t("Trusted HTTPS certificates cleared."),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } catch (e: Exception) {
+                                certResetError = "Failed to clear trusted certificates: ${e.message ?: e.javaClass.simpleName}"
+                            }
                         }
                     ) {
                         Text(t("Reset trusted certificates"), color = ArcherTeal, fontSize = 13.sp)

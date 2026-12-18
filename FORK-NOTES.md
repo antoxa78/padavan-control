@@ -4,9 +4,19 @@ Source copied from the patched fork:
 
 - https://github.com/antoxa78/padavan-control
 - Original release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.3-fixes
-- Latest signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.11-fixes
-- Previous release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.10-fixes
-- Earlier release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.9-fixes
+- Latest signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.12-fixes
+- Previous release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.11-fixes
+- Earlier release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.10-fixes
+
+## 1.2.12-fixes
+
+Same release key as 1.2.11-fixes, so this installs as an update without clearing data.
+
+- Fixed silent Wireless settings save failure: clicking Apply on a screen whose settings were not loaded for the current page/band now shows an error instead of doing nothing.
+- Fixed potential NullPointerException in RetrofitClient when rebuilding the HTTP client without a valid router address.
+- Fixed drawer mode detection: Access Point mode now defaults to router mode until the operation mode is read, so WAN/firewall/VPN items are not shown for an AP-mode router if the mode fetch fails.
+- Fixed Settings: certificate reset toast now only shows after the operation actually completes, with an error toast on failure.
+- Fixed USB menu visibility: default is now hidden until the router confirms USB support, so USB items don't show for routers without USB.
 
 ## 1.2.11-fixes
 
@@ -150,5 +160,5 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## APK
 
-- `dist/Padavan_Control-1.2.11-fixes.apk`
-- SHA256: `39db984efd07e6e09379a1327dac43f2d00a80a31b035d918418c4f0a1153644`
+- `dist/Padavan_Control-1.2.12-fixes.apk`
+- SHA256: `5ff324945ebe0239380aeb22907f2e6d83ed7c972df2244eb7487e873028b9d9`

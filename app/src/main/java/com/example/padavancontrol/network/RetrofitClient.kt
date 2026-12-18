@@ -277,8 +277,10 @@ object RetrofitClient {
         }
         activeClient = client
 
+        val baseUrl = currentIp
+            ?: throw IllegalStateException("RetrofitClient.initialize() must be called before building Retrofit")
         val retrofit = Retrofit.Builder()
-            .baseUrl(currentIp!!)
+            .baseUrl(baseUrl)
             .client(client)
             .addConverterFactory(ScalarsConverterFactory.create())
             .build()
