@@ -271,5 +271,49 @@ class WirelessParserTest : ParserTestBase() {
         assertEquals("07302230", config.radioTimeWorkweek)
         assertEquals("09002100", config.radioTimeWeekend)
     }
+
+    @Test
+    fun testParseWirelessConfig_SelectedOptionsAndGeneralFields() {
+        val mockHtml = getMockHtml("""
+            <input type="hidden" name="wl_radio_x" value="1">
+            <input type="hidden" name="wl_channel_orig" value='36'>
+            <select name="wl_gmode" class="input">
+                <option value="5">a/n/ac/ax Mixed</option>
+                <option selected value="4">a/n/ac Mixed (*)</option>
+            </select>
+            <select name="wl_HT_BW" class="input">
+                <option value="0">20 MHz</option>
+                <option value="3" selected>20/40/80/160 MHz</option>
+            </select>
+            <select name="wl_HT_EXTCHA" class="input">
+                <option value="1" selected>Auto</option>
+            </select>
+            <select name="wl_auth_mode" class="input">
+                <option value="open">Open System</option>
+                <option value="wpa" selected>WPA-Enterprise (Radius)</option>
+            </select>
+            <input type="hidden" name="wl_wpa_mode" value="3">
+            <select name="wl_country_code" class="input">
+                <option value="US">USA</option>
+                <option selected value="FR">France</option>
+                <option value="NO">Norway</option>
+            </select>
+            <select name="rt_country_code" class="input">
+                <option value="US">USA</option>
+                <option value="RU" selected>Russia</option>
+            </select>
+        """.trimIndent())
+
+        val config5g = PadavanResponseParser.parseWirelessConfig(mockHtml, is5GHz = true)
+        assertEquals("4", config5g.wirelessMode)
+        assertEquals("3", config5g.bandwidth)
+        assertEquals("1", config5g.extChannel)
+        assertEquals("wpa", config5g.authMode)
+        assertEquals("3", config5g.wpaMode)
+        assertEquals("FR", config5g.countryCode)
+
+        val config2g = PadavanResponseParser.parseWirelessConfig(mockHtml, is5GHz = false)
+        assertEquals("RU", config2g.countryCode)
+    }
 }
 

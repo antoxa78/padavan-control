@@ -702,13 +702,28 @@ object PadavanResponseParser {
                         val selectEnd = html.indexOf("</select>", tagEnd, ignoreCase = true)
                         if (selectEnd != -1) {
                             val selectContent = html.substring(tagEnd + 1, selectEnd)
-                            val optPattern = cachedPattern("<option[^>]*?value=[\"']?([^\"'>\\s]*)[\"']?[^>]*?selected", Pattern.CASE_INSENSITIVE)
-                            val optMatcher = optPattern.matcher(selectContent)
-                            if (optMatcher.find()) return optMatcher.group(1) ?: ""
-                            
-                            val firstOptPattern = cachedPattern("<option[^>]*?value=[\"']?([^\"'>\\s]*)", Pattern.CASE_INSENSITIVE)
-                            val firstOptMatcher = firstOptPattern.matcher(selectContent)
-                            if (firstOptMatcher.find()) return firstOptMatcher.group(1) ?: ""
+                            val optionTagPattern = cachedPattern("<option\\b[^>]*>", Pattern.CASE_INSENSITIVE)
+                            val optionTagMatcher = optionTagPattern.matcher(selectContent)
+                            val valuePattern = cachedPattern(
+                                "value=(?:[\"']([^\"']*)[\"']|([^\"'>\\s]*))",
+                                Pattern.CASE_INSENSITIVE
+                            )
+                            val selectedPattern = cachedPattern("\\bselected\\b", Pattern.CASE_INSENSITIVE)
+                            var firstOptionValue: String? = null
+                            while (optionTagMatcher.find()) {
+                                val optionTag = optionTagMatcher.group() ?: continue
+                                val valueMatch = valuePattern.matcher(optionTag)
+                                val optionValue = if (valueMatch.find()) {
+                                    valueMatch.group(1) ?: valueMatch.group(2) ?: ""
+                                } else {
+                                    ""
+                                }
+                                if (firstOptionValue == null) firstOptionValue = optionValue
+                                if (selectedPattern.matcher(optionTag).find()) {
+                                    return optionValue
+                                }
+                            }
+                            if (firstOptionValue != null) return firstOptionValue
                         }
                     } else {
                         val valueMatch = cachedPattern("value=(?:[\"']([^\"']*)[\"']|([^\"'>\\s]*))", Pattern.CASE_INSENSITIVE).matcher(tagStr)

@@ -484,6 +484,7 @@ fun AdvancedWirelessScreen(
                             onConfigChange = { viewModel.updateConfig(it) }
                         )
                         "Professional" -> ProfessionalSettingsForm(
+                            is5GHz = is5GHz,
                             config = uiState.config,
                             onConfigChange = { viewModel.updateConfig(it) }
                         )
@@ -883,12 +884,20 @@ fun GeneralSettingsForm(
                     )
                 }
 
+                // Wireless Mode
+                val modeOptions = wirelessModeOptions(is5GHz)
+                WirelessDropdownField(
+                    label = t("Wireless Mode"),
+                    selectedValue = modeOptions.firstOrNull { it.second == config.wirelessMode }?.first ?: modeOptions.first().first,
+                    options = modeOptions.map { it.first },
+                    onSelect = { selectedName ->
+                        val code = modeOptions.first { it.first == selectedName }.second
+                        onConfigChange(config.copy(wirelessMode = code))
+                    }
+                )
+
                 // Channel Bandwidth Dropdown
-                val bandwidthOptions = if (is5GHz) {
-                    listOf("20 MHz" to "0", "20/40 MHz" to "1", "20/40/80 MHz" to "2")
-                } else {
-                    listOf("20 MHz" to "0", "20/40 MHz" to "1")
-                }
+                val bandwidthOptions = wirelessBandwidthOptions(is5GHz)
                 WirelessDropdownField(
                     label = "Channel Bandwidth",
                     selectedValue = bandwidthOptions.firstOrNull { it.second == config.bandwidth }?.first ?: "20/40 MHz",
@@ -900,11 +909,7 @@ fun GeneralSettingsForm(
                 )
 
                 // Wireless Channel Dropdown
-                val channelOptions = if (is5GHz) {
-                    listOf("Auto" to "0", "36" to "36", "40" to "40", "44" to "44", "48" to "48", "149" to "149", "153" to "153", "157" to "157", "161" to "161", "165" to "165")
-                } else {
-                    listOf("Auto" to "0", "1" to "1", "2" to "2", "3" to "3", "4" to "4", "5" to "5", "6" to "6", "7" to "7", "8" to "8", "9" to "9", "10" to "10", "11" to "11", "12" to "12", "13" to "13")
-                }
+                val channelOptions = wirelessChannelOptions(is5GHz, config.countryCode, config.channel)
                 WirelessDropdownField(
                     label = t("Wireless Channel"),
                     selectedValue = channelOptions.firstOrNull { it.second == config.channel }?.first ?: "Auto",
@@ -916,14 +921,10 @@ fun GeneralSettingsForm(
                 )
 
                 // Extension Channel Dropdown
-                val extOptions = if (is5GHz) {
-                    listOf("Auto" to "1")
-                } else {
-                    listOf("Below" to "0", "Above" to "1")
-                }
+                val extOptions = wirelessExtensionChannelOptions(is5GHz)
                 WirelessDropdownField(
                     label = t("Extension Channel"),
-                    selectedValue = extOptions.firstOrNull { it.second == config.extChannel }?.first ?: "Below",
+                    selectedValue = extOptions.firstOrNull { it.second == config.extChannel }?.first ?: extOptions.first().first,
                     options = extOptions.map { it.first },
                     onSelect = { selectedName ->
                         val code = extOptions.first { it.first == selectedName }.second
@@ -956,62 +957,56 @@ fun GeneralSettingsForm(
                 )
 
                 // Authentication Method
-                val authOptions = listOf(
-                    "Open System" to "open",
-                    "Shared Key" to "shared",
-                    "WPA-Personal" to "psk",
-                    "WPA2-Personal" to "psk",
-                    "WPA-Auto-Personal" to "psk"
-                )
+                val authChoices = wirelessAuthChoices()
                 WirelessDropdownField(
                     label = "Authentication Method",
-                    selectedValue = if (config.authMode == "psk") {
-                        when (config.wpaMode) {
-                            "1" -> "WPA-Personal"
-                            "2" -> "WPA2-Personal"
-                            else -> "WPA-Auto-Personal"
-                        }
-                    } else if (config.authMode == "shared") "Shared Key" else "Open System",
-                    options = authOptions.map { it.first },
+                    selectedValue = wirelessAuthSelectedLabel(config.authMode, config.wpaMode),
+                    options = authChoices.map { it.label },
                     onSelect = { selectedName ->
-                        val code = authOptions.first { it.first == selectedName }.second
-                        val wMode = when (selectedName) {
-                            "WPA-Personal" -> "1"
-                            "WPA2-Personal" -> "2"
-                            else -> "0"
-                        }
-                        onConfigChange(config.copy(authMode = code, wpaMode = wMode))
+                        val choice = authChoices.first { it.label == selectedName }
+                        onConfigChange(
+                            config.copy(
+                                authMode = choice.authMode,
+                                wpaMode = choice.wpaMode
+                            )
+                        )
                     }
                 )
 
-                if (config.authMode == "psk") {
+                if (config.authMode == "psk" || config.authMode == "wpa" || config.authMode == "wpa2") {
                     // Encryption type
+                    val cryptoOptions = wirelessCryptoOptions()
                     WirelessDropdownField(
                         label = "WPA Encryption",
-                        selectedValue = if (config.crypto == "aes") "AES" else "TKIP+AES",
-                        options = listOf("AES", "TKIP+AES"),
-                        onSelect = { onConfigChange(config.copy(crypto = if (it == "AES") "aes" else "tkip+aes")) }
-                    )
-
-                    // Pre-Shared Password
-                    OutlinedTextField(
-                        value = config.wpaPsk,
-                        onValueChange = { onConfigChange(config.copy(wpaPsk = it)) },
-                        label = { Text(t("WPA Pre-Shared Key")) },
-                        isError = wpaPskError != null,
-                        supportingText = wpaPskError?.let { { Text(it, color = Color.Red) } },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showPassword = !showPassword }) {
-                                Icon(
-                                    imageVector = if (showPassword) Icons.Default.Refresh else Icons.Default.Lock,
-                                    contentDescription = "Toggle Visibility"
-                                )
-                            }
+                        selectedValue = wirelessCryptoSelectedLabel(config.crypto),
+                        options = cryptoOptions.map { it.first },
+                        onSelect = { selectedName ->
+                            val code = cryptoOptions.first { it.first == selectedName }.second
+                            onConfigChange(config.copy(crypto = code))
                         }
                     )
+
+                    if (config.authMode == "psk") {
+                        // Pre-Shared Password
+                        OutlinedTextField(
+                            value = config.wpaPsk,
+                            onValueChange = { onConfigChange(config.copy(wpaPsk = it)) },
+                            label = { Text(t("WPA Pre-Shared Key")) },
+                            isError = wpaPskError != null,
+                            supportingText = wpaPskError?.let { { Text(it, color = Color.Red) } },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showPassword = !showPassword }) {
+                                    Icon(
+                                        imageVector = if (showPassword) Icons.Default.Refresh else Icons.Default.Lock,
+                                        contentDescription = "Toggle Visibility"
+                                    )
+                                }
+                            }
+                        )
+                    }
 
                     // Network Key Rotation
                     NumericSettingField(
@@ -1045,19 +1040,12 @@ fun GeneralSettingsForm(
                 }
 
                 // Region Code
-                val countries = listOf(
-                    "USA (US)" to "US",
-                    "China (CN)" to "CN",
-                    "Europe (GB)" to "GB",
-                    "Taiwan (TW)" to "TW",
-                    "Japan (JP)" to "JP",
-                    "Russia (RU)" to "RU",
-                    "Australia (AU)" to "AU",
-                    "All Channels Debug (DB)" to "DB"
-                )
+                val countries = wirelessRegionOptions(is5GHz, config.countryCode)
                 WirelessDropdownField(
                     label = "Regulatory Region Code",
-                    selectedValue = countries.firstOrNull { it.second == config.countryCode }?.first ?: "USA (US)",
+                    selectedValue = countries.firstOrNull {
+                        it.second.equals(config.countryCode, ignoreCase = true)
+                    }?.first ?: countries.first().first,
                     options = countries.map { it.first },
                     onSelect = { selected ->
                         val code = countries.first { it.first == selected }.second
@@ -1531,6 +1519,7 @@ fun BridgeSettingsForm(
 
 @Composable
 fun ProfessionalSettingsForm(
+    is5GHz: Boolean,
     config: WirelessConfig,
     onConfigChange: (WirelessConfig) -> Unit
 ) {
@@ -1798,19 +1787,12 @@ fun ProfessionalSettingsForm(
             }
 
             // Country Code in Professional Settings
-            val countries = listOf(
-                "USA (US)" to "US",
-                "China (CN)" to "CN",
-                "Europe (GB)" to "GB",
-                "Taiwan (TW)" to "TW",
-                "Japan (JP)" to "JP",
-                "Russia (RU)" to "RU",
-                "Australia (AU)" to "AU",
-                "All Channels Debug (DB)" to "DB"
-            )
+            val countries = wirelessRegionOptions(is5GHz, config.countryCode)
             WirelessDropdownField(
                 label = "Regulatory Region Code",
-                selectedValue = countries.firstOrNull { it.second == config.countryCode }?.first ?: "USA (US)",
+                selectedValue = countries.firstOrNull {
+                    it.second.equals(config.countryCode, ignoreCase = true)
+                }?.first ?: countries.first().first,
                 options = countries.map { it.first },
                 onSelect = { selected ->
                     val code = countries.first { it.first == selected }.second
