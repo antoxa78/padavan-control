@@ -4,9 +4,20 @@ Source copied from the patched fork:
 
 - https://github.com/antoxa78/padavan-control
 - Original release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.3-fixes
-- Latest signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.10-fixes
-- Previous release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.9-fixes
-- Earlier release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.8-ui
+- Latest signed release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.11-fixes
+- Previous release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.10-fixes
+- Earlier release: https://github.com/antoxa78/padavan-control/releases/tag/v1.2.9-fixes
+
+## 1.2.11-fixes
+
+Same release key as 1.2.10-fixes, so this installs as an update without clearing data.
+
+- Wireless General settings: fixed regulatory region display on 5 GHz (added Norway, France and Korea; unknown router codes are preserved instead of showing USA) and aligned the 2.4 GHz/5 GHz option lists with Padavan.
+- Added the missing Wireless Mode selector, 5 GHz 160 MHz bandwidth, region-aware channel lists, extension-channel fallback, enterprise/RADIUS authentication options and TKIP encryption. Select-option parsing now handles `selected` regardless of attribute order.
+- Main screen: consume system insets so the top bar sits below the status bar; Settings is now a single entry in the hamburger drawer; removed the Chinese language selector and translation table (UI is English-only).
+- Router mode filtering: detect operation mode and hide settings that are not valid in AP mode (WAN, firewall, DHCP, VPN, modem, etc.), and show an AP/Router badge on the dashboard.
+- Ad Blocking: saving no longer fails because of custom rule fields, the custom rules card was removed, and apply read timeouts were raised for slow Adblock scripts.
+- Added regression tests for the wireless General options/parser and drawer mode filtering.
 
 ## 1.2.10-fixes
 
@@ -139,5 +150,5 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## APK
 
-- `dist/Padavan_Control-1.2.10-fixes.apk`
-- SHA256: `6af229b8ae96d5cbd9762f9baa35ee00a02f6488bb756154a1ab5f519daa789d`
+- `dist/Padavan_Control-1.2.11-fixes.apk`
+- SHA256: `39db984efd07e6e09379a1327dac43f2d00a80a31b035d918418c4f0a1153644`
